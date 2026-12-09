@@ -4,9 +4,13 @@ import { timeout } from '../../utils';
 import {
   getLatestRootCommentSelection,
 } from '../../library/commentsMiddlewareUtils';
-import { getSiftersFiltersTreePayload } from '../../library/siftersFiltersTreeUtils';
-import { getSiftersHighersiftersTreePayload } from '../../library/SiftersHighersiftersTreeUtils';
-import { getSiftersDashboardsTreePayload } from '../../library/siftersDashboardsTreeUtils';
+import {
+  getSiftersDashboardsTreePayload,
+  getSiftersFiltersTreePayload,
+  getSiftersHighersiftersTreePayload,
+  type CommentsTreePayloadResult,
+  type CommentsTreeRootArgs,
+} from '../../library/commentsTreePayloads';
 import {
   commentsPath,
   commentsbodyPath,
@@ -15,7 +19,6 @@ import {
   type CommentContentQuery,
   type CommentbodyArgs,
 } from '../../library/comments-api-body';
-import type { CommentsTreePath, CommentsTreePayload } from '../../library/comments-api-trees';
 import type { CommentsFor } from '../slices/commentsSlice';
 import type { RootState } from '../index';
 import { selectCommentsFor, selectParents } from '../slices/commentsSlice';
@@ -26,8 +29,6 @@ export interface FetchMessageCommentsArg {
   commentsId: number;
   mode?: 'initial' | 'loadMore';
 }
-
-const ROLES = ['Bosses', 'Minions', 'Underbosses'] as const;
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
   const controller = new AbortController();
@@ -77,16 +78,11 @@ function bodyPathForRole(userRole: CommentItem['userRole']): CommentsBodyPath | 
   return null;
 }
 
+/** Root comments tree of the area: one request covers bosses, minions and underbosses. */
 function buildTreeRequest(
   _for: CommentsFor,
-  args: {
-    getState: () => RootState;
-    parentIDs: number[];
-    latestRootCommentItems: ReturnType<typeof getLatestRootCommentSelection>;
-    commentsId: number;
-    roleType: (typeof ROLES)[number];
-  },
-): { path: CommentsTreePath; payload: CommentsTreePayload } | undefined {
+  args: CommentsTreeRootArgs,
+): CommentsTreePayloadResult | undefined {
   switch (_for) {
     case 'tutorial':
       return getSiftersFiltersTreePayload(args);
@@ -124,31 +120,19 @@ export const fetchMessageComments = createAsyncThunk(
     };
 
     try {
-      const treeResults = await Promise.all(
-        ROLES.map(async (roleType) => {
-          const tree = buildTreeRequest(_for, { ...baseArgs, roleType });
-          if (!tree) return [] as CommentItem[];
-          const data = await postJson<unknown>(
-            commentsPath(tree.path),
-            tree.payload,
-          );
-          return parseCommentsResponse(data);
-        }),
-      );
+      const tree = buildTreeRequest(_for, baseArgs);
+      const treeComments = tree
+        ? parseCommentsResponse(await postJson<unknown>(commentsPath(tree.path), tree.payload))
+        : [];
 
       const mergedById = new Map<string, CommentItem>();
-      const parentIdSet = new Set<number>();
-      for (const batch of treeResults) {
-        for (const id of extractParentIds(batch)) parentIdSet.add(id);
-        for (const comment of batch) {
-          if (String(comment.id) === '0:0') continue;
-          // Viewer is message-only.
-          if (comment.contentType && comment.contentType !== 'message') continue;
-          mergedById.set(String(comment.id), comment);
-        }
+      const parentIdSet = new Set<number>(extractParentIds(treeComments));
+      for (const comment of treeComments) {
+        if (String(comment.id) === '0:0') continue;
+        // Viewer is message-only.
+        if (comment.contentType && comment.contentType !== 'message') continue;
+        mergedById.set(String(comment.id), comment);
       }
-
-      const treeComments = Array.from(mergedById.values());
 
       type Group = {
         userRole: CommentItem['userRole'];
@@ -156,7 +140,7 @@ export const fetchMessageComments = createAsyncThunk(
         childIds: number[];
       };
       const groups = new Map<string, Group>();
-      for (const comment of treeComments) {
+      for (const comment of mergedById.values()) {
         const { userRole, userId, commentId } = comment;
         if (
           !userRole ||
