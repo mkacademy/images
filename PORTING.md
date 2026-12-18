@@ -29,8 +29,8 @@ open ~/Desktop/mkacademy.code-workspace
 ## Phase 2 (done)
 
 - **Thunk-only pipeline** in `src/store/thunks/`: `loadPncContent`, `unzipMessage`, `hydrateContent`, `hydrateContainer`, `applyHydration`, `applyInsertStats`
-- **Route middleware** — `selectedRouteMatcher` syncs `pagination.selectedRoutes` on PNC toggle/chapter; stats/hydration/comments stay thunk-based (`applyInsertStats`, `hydrateContent`, `fetchMessageComments`)
-- **Comments API**: `fetchCommsMessage` + `fetchCommentsSequence` (message types only); `useCommentsReadOnly` hook
+- **Route middleware** — `selectedRouteMatcher` syncs `pagination.selectedRoutes` on PNC toggle/chapter; stats/hydration/comments stay thunk-based (`applyInsertStats`, `hydrateContent`, `fetchRootComments`)
+- **Comments API**: `store/thunks/comments.ts` (root and reply trees, then bodies one by one after 2 s) over `commentsRequests.ts`; `useCommentsReadOnly` + `useCommentsHeadingTools` hooks. Same section as studio without the writes: rescan skeletons, clear, refresh selected bodies, select / unselect all, show more replies, every content type (zip payloads show as a sentence). Reads are incognito by default; signed in, the heading's incognito / cognito toggle switches that section to the account.
 - **Loading** dispatches `loadPncContent` (fetch → unzip → hydrate)
 - **Deep-link auto-open**: `useApplyRouterSelections` + `useHydrateContainer` on read-only routes
 
@@ -42,7 +42,7 @@ open ~/Desktop/mkacademy.code-workspace
 4. Unzip + hydration thunks
 5. Loading hub: param-gated fetch, dial 404, 1–3 nav links
 6. Read-only PNC layouts + ArticleSelector / ChaptersSelector / FollowupsSelector
-7. Read-only comments + `fetchCommentsSequence`
+7. Read-only comments (`store/thunks/comments.ts`)
 
 ## Copy discipline
 
@@ -78,5 +78,5 @@ Deep-link example: `/?tutorials=1&tutorial=42` → fetch → link to open tutori
 - `src/App.tsx` — viewer shell (auth + routes)
 - `src/routes/Loading.tsx` — param-gated fetch, nav links (no auto-navigate)
 - `src/routes/*ReadOnly.tsx` — stripped PNC layouts
-- `src/store/thunks/fetchCommentsSequence.ts` — message-type comments API
-- `src/api/commsMessage.ts` — `POST /api/comms/message/comments` client
+- `src/store/thunks/comments.ts` — comments section thunks (trees, replies, bodies, rescan)
+- `src/library/commentsReadMode.ts` — incognito / cognito session fields of comment reads

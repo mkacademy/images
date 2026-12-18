@@ -1,37 +1,30 @@
 /**
- * Comments body API – paths for /api/commentsbody.
- * Message bodies live under bosses/minions/underbosses instructions routes.
+ * Comments body API – paths and payload of /api/commentsbody (one route per author role × content
+ * table). Endpoints are POST. This app only reads comments; the write paths live in studio.
  */
 import { getBaseUrl } from '../utils';
+import type { CommentItem } from '../types/comments';
+import type { CommentReadSessionFields } from './commentsReadMode';
+import type { CommentContentQuery } from './comments-api-trees';
 
-export const COMMENTS_API_BASE = '/api/comments';
 export const COMMENTSBODY_API_BASE = '/api/commentsbody';
 
-export const commentsPath = (path: string) => `${getBaseUrl()}${COMMENTS_API_BASE}${path}`;
-export const commentsbodyPath = (path: string) => `${getBaseUrl()}${COMMENTSBODY_API_BASE}${path}`;
+export const commentsbodyPath = (path: CommentsBodyPath) => `${getBaseUrl()}${COMMENTSBODY_API_BASE}${path}`;
 
-export const COMMENTS_BODY_PATHS = {
-  bossesInstructions: '/bosses/instructions',
-  underbossesInstructions: '/underbosses/instructions',
-  minionsInstructions: '/minions/instructions',
+const ROLE_SEGMENT = { b: 'bosses', u: 'underbosses', m: 'minions' } as const;
+const KIND_SEGMENT = {
+  quiz: 'dashboards',
+  course: 'sifters',
+  tutorial: 'filters',
+  message: 'instructions',
 } as const;
 
-export type CommentsBodyPath =
-  | (typeof COMMENTS_BODY_PATHS)[keyof typeof COMMENTS_BODY_PATHS];
+type Values<T> = T[keyof T];
+export type CommentsBodyPath = `/${Values<typeof ROLE_SEGMENT>}/${Values<typeof KIND_SEGMENT>}`;
 
-export interface CommentContentQuery {
-  take?: number | null;
-  skip?: number | null;
-  search?: string | null;
-  isMutating?: boolean | null;
-  childIds?: number[] | null;
-  parentIds?: number[] | null;
-  isPrivateView?: boolean | null;
-}
+export const commentBodyPathFor = (
+  userRole: CommentItem['userRole'],
+  contentType: CommentItem['contentType'],
+): CommentsBodyPath => `/${ROLE_SEGMENT[userRole]}/${KIND_SEGMENT[contentType]}`;
 
-export interface CommentbodyArgs {
-  args: CommentContentQuery;
-  mailer: number | null;
-  curToken: string | null;
-  mutateRole: string | null;
-}
+export type CommentbodyArgs = CommentReadSessionFields & { args: CommentContentQuery };

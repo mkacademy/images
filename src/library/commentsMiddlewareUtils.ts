@@ -3,14 +3,8 @@ import type {
   CommentContentType,
   CommentItem,
 } from '../types/comments';
+import type { CommentContentQuery } from './comments-api-trees';
 import { parseCommentId } from '../types/comments';
-
-export type CommentContentQuery = {
-  search?: string | null;
-  isPrivateView: boolean;
-  childIds?: number[];
-  isMutating?: boolean;
-};
 
 export interface LatestChildCommentSelectionArgs {
   /** Full list of comments already present in the store for this `commentsId`. */
