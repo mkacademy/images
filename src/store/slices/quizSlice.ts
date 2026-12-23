@@ -7,6 +7,7 @@ import {
   applyCourseReducer,
   applySetQuizzes,
   recomputeFollowupCombinations,
+  dropStaleFollowup,
 } from '../../library/QuizUtils';
 
 export type {
@@ -56,7 +57,11 @@ const quizSlice = createSlice({
       const index = state.quizzes.findIndex(({ id }) => id === selectedId);
       if (canToggle && state.selected === index) {
         state.selected = -1;
-      } else state.selected = index;
+      } else {
+        state.selected = index;
+        // Reopened on its questions when the follow-up view left open is not one of its own.
+        if (index > -1) dropStaleFollowup(state, selectedId);
+      }
     },
     setSelected: (state, action: PayloadAction<number>) => {
       if (action.payload >= -1) state.selected = action.payload;

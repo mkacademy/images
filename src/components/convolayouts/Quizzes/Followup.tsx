@@ -38,12 +38,16 @@ const optionsContainerCss = "ms-md-3 ms-sm-3 ps-md-5 ps-sm-3";
 const isHighlight = `highligh-question ${styleProps.highlighQuestion}`;
 const contCss = `question-container ${styleProps.questionContainer} mt-sm-5`;
 
+/** Defaults kept outside the component: a new [] on every render would re-run the effect that sets ranCombs, forever. */
+const NO_COMBINATIONS: string[][] = [];
+const NO_OPTION_IDS: string[] = [];
+
 const Followup: React.FC<FollowupProps> = ({
   pennant,
   slideItems,
-  combs = [],
+  combs = NO_COMBINATIONS,
   attemptValue,
-  submittedOptionIds = [],
+  submittedOptionIds = NO_OPTION_IDS,
 }) => {
   const { id: questionId = -1, quote = "", isHighlighted = false } = pennant;
   const identifier = "choice" + questionId;

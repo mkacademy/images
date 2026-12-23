@@ -385,6 +385,15 @@ export const appendCourseSlideItem = (state: Pick<QuizState, 'banners' | 'conten
   }
 };
 
+/** Leaves the follow-up view when the question it was opened on is not in `quizId`. */
+export const dropStaleFollowup = (state: QuizState, quizId?: number) => {
+  if (state.followupId === undefined) return;
+  const parent = state.banners.find(({ id }) => id === state.followupId);
+  if (parent && parent.bannerId === quizId) return;
+  state.followupId = undefined;
+  state.followupCombinations = {};
+};
+
 export const recomputeFollowupCombinations = (state: QuizState) => {
   if (state.followupId === undefined) {
     state.followupCombinations = {};
