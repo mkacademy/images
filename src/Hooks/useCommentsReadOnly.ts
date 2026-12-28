@@ -6,11 +6,12 @@ import {
   toggleCommentsOpen,
   toggleSubmitHeading,
   selectCommentsFor,
+  selectOpenCommentsFor,
   selectIsCommentsOpen,
   selectShouldShowSubmitHeading,
   type CommentsFor,
 } from '../store/slices/commentsSlice';
-import { clearComments, fetchCommentReplies, fetchRootComments } from '../store/thunks/comments';
+import { clearComments, fetchCommentReplies, fetchOpenCommentReplies, fetchRootComments } from '../store/thunks/comments';
 import type { CommentItem } from '../types/comments';
 import {
   getCommentDepth,
@@ -18,7 +19,8 @@ import {
   getDescendantIds,
   getIdsPastTreeLimit,
 } from '../library/commentsDisplay';
-import { readParentOf } from '../library/commentsReadMode';
+import { effectiveCommentsReadMode, isPrivateCommentsRead, readParentOf } from '../library/commentsReadMode';
+import { isOpenComment, ownOpenCommentsWithParents } from '../library/openComments';
 
 export interface UseCommentsReadOnlyParams {
   commentsId: number;
@@ -46,6 +48,25 @@ export const useCommentsReadOnly = ({
     [_for, commentsId]
   );
   const comments = useSelector(commentsSelector, shallowEqual);
+  const openSelector = useMemo(
+    () => selectOpenCommentsFor(_for, commentsId),
+    [_for, commentsId]
+  );
+  const loadedOpenComments = useSelector(openSelector);
+  const authenticated = useSelector((state: RootState) => state.session.authenticated);
+  const userid = useSelector((state: RootState) => state.session.userid);
+  const mutateRole = useSelector((state: RootState) => state.session.fetchRole);
+  const isMineOnly = useSelector((state: RootState) =>
+    isPrivateCommentsRead(effectiveCommentsReadMode(state, _for, commentsId)));
+  /** Comments non coauthors can reply to, shown after the coauthor ones; "only mine" keeps yours and the ones above them. */
+  const openComments = useMemo(
+    () => (isMineOnly
+      ? ownOpenCommentsWithParents(loadedOpenComments, { authenticated, userid, mutateRole })
+      : loadedOpenComments),
+    [loadedOpenComments, isMineOnly, authenticated, userid, mutateRole]
+  );
+  /** Both kinds, for what works on either (their ids never clash). */
+  const allComments = useMemo(() => [...comments, ...openComments], [comments, openComments]);
 
   const isOpenSelector = useMemo(
     () => selectIsCommentsOpen(_for, commentsId),
@@ -78,13 +99,20 @@ export const useCommentsReadOnly = ({
   ]);
 
   const countLabel =
-    headingCommentCount ?? defaultHeadingCommentCount(comments.length);
+    headingCommentCount ?? defaultHeadingCommentCount(allComments.length);
   const headingLabel = isOpen ? countLabel : 'click here to view comments';
+
+  /** Why part of the last read is missing. */
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const readRootComments = React.useCallback(() => {
+    setLoadError(null);
+    void dispatch(fetchRootComments(_for, commentsId)).then((error) => setLoadError(error ?? null));
+  }, [dispatch, _for, commentsId]);
 
   const handleToggleComments = React.useCallback(() => {
     dispatch(toggleCommentsOpen({ _for, commentsId }));
-    if (isOpen === undefined) void dispatch(fetchRootComments(_for, commentsId));
-  }, [_for, commentsId, isOpen, dispatch]);
+    if (isOpen === undefined) readRootComments();
+  }, [_for, commentsId, isOpen, dispatch, readRootComments]);
 
   const handleToggleSubmitHeading = React.useCallback(() => {
     // When the user clicks to hide the submit heading, the store may quickly
@@ -97,7 +125,7 @@ export const useCommentsReadOnly = ({
         setIsSubmitHeadingLoading(false);
         submitHeadingLoadingTimerRef.current = null;
       }, 2000);
-      void dispatch(fetchRootComments(_for, commentsId));
+      readRootComments();
     } else {
       // If it's currently hidden, allow the toggle to take effect immediately.
       clearSubmitHeadingLoadingTimer();
@@ -111,6 +139,7 @@ export const useCommentsReadOnly = ({
     commentsId,
     shouldShowSubmitHeading,
     clearSubmitHeadingLoadingTimer,
+    readRootComments,
   ]);
 
   const [expandedMoreReplies, setExpandedMoreReplies] = React.useState<
@@ -135,15 +164,16 @@ export const useCommentsReadOnly = ({
     setExpandedMoreReplies(new Set());
     setCollapsedReplies(new Set());
     clearLoadingReplies();
+    setLoadError(null);
     dispatch(clearComments(_for, commentsId));
   }, [dispatch, _for, commentsId, clearLoadingReplies]);
 
   const byId = React.useMemo(
     () =>
       new Map<CommentItem['id'], CommentItem>(
-        comments.map((c) => [String(c.id), c])
+        allComments.map((c) => [String(c.id), c])
       ),
-    [comments]
+    [allComments]
   );
   const getDepth = React.useCallback(
     (c: CommentItem) => getCommentDepth(c, byId),
@@ -151,15 +181,15 @@ export const useCommentsReadOnly = ({
   );
 
   const displayItems = React.useMemo(
-    () =>
+    () => [comments, openComments].flatMap((list) =>
       buildDisplayItemsUtil(
-        comments,
+        list,
         getDepth,
         expandedMoreReplies,
         MAX_DEPTH,
         collapsedReplies
-      ),
-    [comments, getDepth, expandedMoreReplies, collapsedReplies]
+      )),
+    [comments, openComments, getDepth, expandedMoreReplies, collapsedReplies]
   );
 
   const readKeys = useSelector((state: RootState) => state.comments[_for]?.[commentsId]?.readKeys);
@@ -189,7 +219,9 @@ export const useCommentsReadOnly = ({
       setLoadingRepliesId(String(comment.id));
       loadingRepliesTimerRef.current = setTimeout(clearLoadingReplies, SHOW_MORE_REPLIES_LOADING_MS);
       onShowCollapsedReplies(String(comment.id));
-      void dispatch(fetchCommentReplies(_for, commentsId, comment));
+      void dispatch(isOpenComment(comment)
+        ? fetchOpenCommentReplies(_for, commentsId, comment.id)
+        : fetchCommentReplies(_for, commentsId, comment)).then((error) => setLoadError(error ?? null));
     },
     [dispatch, _for, commentsId, onShowCollapsedReplies, clearLoadingReplies]
   );
@@ -197,12 +229,12 @@ export const useCommentsReadOnly = ({
   /** Hides every reply under these comments. */
   const collapseReplies = React.useCallback(
     (ids: string[]) => {
-      const hidden = getDescendantIds(comments, ids);
-      const replied = new Set(comments.map((c) => String(c.parentId ?? '')));
+      const hidden = getDescendantIds(allComments, ids);
+      const replied = new Set(allComments.map((c) => String(c.parentId ?? '')));
       setExpandedMoreReplies((prev) => new Set([...prev].filter((id) => !ids.includes(id) && !hidden.has(id))));
       setCollapsedReplies((prev) => new Set([...prev, ...ids.filter((id) => replied.has(id))]));
     },
-    [comments]
+    [allComments]
   );
 
   /** Author name of a comment whose replies were opened: collapses them. */
@@ -213,9 +245,9 @@ export const useCommentsReadOnly = ({
 
   /** Highlighted comments with replies in the store. */
   const selectedWithReplies = React.useCallback((): string[] => {
-    const replied = new Set(comments.map((c) => String(c.parentId ?? '')));
-    return comments.filter((c) => c.hasMoreReplies).map((c) => String(c.id)).filter((id) => replied.has(id));
-  }, [comments]);
+    const replied = new Set(allComments.map((c) => String(c.parentId ?? '')));
+    return allComments.filter((c) => c.hasMoreReplies).map((c) => String(c.id)).filter((id) => replied.has(id));
+  }, [allComments]);
 
   /** Heading's collapse icon: hides every reply under the highlighted comments. Returns how many had replies. */
   const handleCollapseReplies = React.useCallback((): number => {
@@ -228,12 +260,12 @@ export const useCommentsReadOnly = ({
   const handleUncollapseReplies = React.useCallback((): number => {
     const ids = selectedWithReplies();
     if (ids.length === 0) return 0;
-    const opened = new Set([...ids, ...getDescendantIds(comments, ids)]);
-    const replied = new Set(comments.map((c) => String(c.parentId ?? '')));
+    const opened = new Set([...ids, ...getDescendantIds(allComments, ids)]);
+    const replied = new Set(allComments.map((c) => String(c.parentId ?? '')));
     setCollapsedReplies((prev) => new Set([...prev].filter((id) => !opened.has(id))));
     setExpandedMoreReplies((prev) => new Set([...prev, ...[...opened].filter((id) => replied.has(id))]));
     return ids.length;
-  }, [selectedWithReplies, comments]);
+  }, [selectedWithReplies, allComments]);
 
   return {
     isOpen,
@@ -241,7 +273,9 @@ export const useCommentsReadOnly = ({
     headingLabel,
     shouldShowSubmitHeading,
     isSubmitHeadingLoading,
+    loadError,
     comments,
+    openComments,
     displayItems,
     expandedMoreReplies,
     handleToggleComments,

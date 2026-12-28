@@ -1,8 +1,10 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import type { RootState } from '../types';
 import { CommentItem, parseCommentId } from '../../types/comments';
-import { fetchCommentsBody, fetchCommentsTree, type CommentsBodyFetchSource } from '../thunks/commentsRequests';
+import { fetchCommentsBody, fetchCommentsTree, fetchOpenBodies, type CommentsBodyFetchSource } from '../thunks/commentsRequests';
 import { signedOut } from './sessionSlice';
+import { isOpenCommentId, mergeOpenRead, type OpenCommentsEntry, type OpenCommentsRead } from '../../library/openComments';
+import type { OpenPageQuery } from '../../library/comments-api-trees';
 import { placeByTitle } from '../../library/commentParentType';
 import { nextCommentsReadMode, readParentOf, type CommentsReadMode } from '../../library/commentsReadMode';
 
@@ -25,6 +27,8 @@ export interface CommentsEntry {
    * sources, the rescan bubble) and `selected` (the selected comments' refresh bubble).
    */
   bodyFetching?: { auto: number; selected: number };
+  /** Comments non coauthors can reply to (studio/docs/OPEN_COMMENTS.md). */
+  open?: OpenCommentsEntry;
 }
 
 type CommentsByKey = Record<number, CommentsEntry>;
@@ -72,6 +76,10 @@ const extractParentIds = (comments: CommentItem[]): number[] => {
 const moldKey = (c: CommentItem) =>
   `${c.contentType}:${c.commentId ?? parseCommentId(String(c.id)).commentId}`;
 
+/** A comment of a section by item id, coauthor or open. */
+const findComment = (entry: CommentsEntry | undefined, id: string): CommentItem | undefined =>
+  (isOpenCommentId(id) ? entry?.open?.comments : entry?.comments)?.find((c) => String(c.id) === String(id));
+
 const commentsSlice = createSlice({
   name: 'comments',
   initialState,
@@ -95,9 +103,18 @@ const commentsSlice = createSlice({
     setCommentsSelected(state, action: PayloadAction<CommentsSection & { ids: string[]; selected: boolean }>) {
       const { _for, commentsId, ids, selected } = action.payload;
       const wanted = new Set(ids.map(String));
-      state[_for][commentsId]?.comments.forEach((comment) => {
+      const entry = state[_for][commentsId];
+      [...(entry?.comments ?? []), ...(entry?.open?.comments ?? [])].forEach((comment) => {
         if (wanted.has(String(comment.id))) comment.hasMoreReplies = selected;
       });
+    },
+    /** Merges one read of open comments. Ones already here keep their text and their place in the paging. */
+    receiveOpenComments(state, action: PayloadAction<CommentsSection & OpenCommentsRead>) {
+      const { _for, commentsId } = action.payload;
+      const entry = state[_for][commentsId];
+      // Signed out or cleared meanwhile.
+      if (!entry || entry.isOpen === undefined) return;
+      mergeOpenRead((entry.open ??= { comments: [], skip: 0 }), action.payload);
     },
     /** Heading icon: the read mode after `current` (the section's effective one); no refetch (the next fetches use it). */
     cycleCommentsReadMode(state, action: PayloadAction<CommentsSection & { current: CommentsReadMode }>) {
@@ -128,6 +145,7 @@ const commentsSlice = createSlice({
       entry.isOpen = undefined;
       entry.showSubmitHeading = false;
       entry.comments = [];
+      delete entry.open;
       delete entry.readKeys;
     },
   },
@@ -138,17 +156,20 @@ const commentsSlice = createSlice({
       const entry = state[_for][commentsId];
       // Signed out or cleared meanwhile.
       if (!entry || entry.isOpen === undefined) return;
-      entry.parentIDs = [...new Set([...entry.parentIDs, ...extractParentIds(action.payload)])];
+      const { comments, open, error } = action.payload;
+      if (open) mergeOpenRead((entry.open ??= { comments: [], skip: 0 }), { ...open, skip: (action.meta.arg.payload.open as OpenPageQuery).skip });
+      entry.parentIDs = [...new Set([...entry.parentIDs, ...extractParentIds(comments)])];
       entry.showSubmitHeading = entry.isOpen;
       // One reader per parent, the last one: after a switch the next read starts over, or a comment only that
       // reader sees, posted before the latest one loaded, would never come.
       const readParent = readKey && readParentOf(readKey);
-      if (readKey && readParent)
+      // A read that failed says nothing about what is there.
+      if (readKey && readParent && !error)
         entry.readKeys = [...(entry.readKeys ?? []).filter((key) => readParentOf(key) !== readParent), readKey];
       const ids = new Set(entry.comments.map((c) => String(c.id)));
       const molds = new Set(entry.comments.map(moldKey));
       // Tree rows are skeletons: never let one replace a comment already here, or its body would be wiped.
-      for (const comment of action.payload) {
+      for (const comment of comments) {
         const id = String(comment.id);
         if (id === '0:0' || ids.has(id) || molds.has(moldKey(comment))) continue;
         ids.add(id);
@@ -163,6 +184,14 @@ const commentsSlice = createSlice({
       const { _for, commentsId } = action.meta.arg;
       const entry = state[_for][commentsId];
       if (entry) entry.showSubmitHeading = !!entry.isOpen;
+    });
+    builder.addCase(fetchOpenBodies.fulfilled, (state, action) => {
+      const { _for, commentsId } = action.meta.arg;
+      const known = new Map((state[_for][commentsId]?.open?.comments ?? []).map((c) => [c.id, c]));
+      action.payload.forEach(({ id, body, date, authorName, userId, userRole }) => {
+        const comment = known.get(id);
+        if (comment) Object.assign(comment, { body, date, authorName, userId, userRole });
+      });
     });
     builder.addCase(fetchCommentsBody.fulfilled, (state, action) => {
       const { _for, commentsId } = action.meta.arg;
@@ -186,6 +215,7 @@ export const {
   toggleCommentsOpen,
   toggleSubmitHeading,
   setCommentsSelected,
+  receiveOpenComments,
   cycleCommentsReadMode,
   countCommentsBodyFetch,
   clearContentComments,
@@ -197,6 +227,11 @@ export const selectCommentsFor =
   (_for: CommentsFor, commentsId: number) =>
     (state: RootState): CommentItem[] =>
       state.comments[_for]?.[commentsId]?.comments ?? EMPTY_COMMENTS;
+
+export const selectOpenCommentsFor =
+  (_for: CommentsFor, commentsId: number) =>
+    (state: RootState): CommentItem[] =>
+      state.comments[_for]?.[commentsId]?.open?.comments ?? EMPTY_COMMENTS;
 
 export const selectIsCommentsOpen =
   (_for: CommentsFor, commentsId: number) =>
@@ -212,8 +247,6 @@ export const selectShouldShowSubmitHeading =
 export const selectCommentById =
   (_for: CommentsFor, commentsId: number, id: string) =>
     (state: RootState): CommentItem | undefined =>
-      state.comments[_for]?.[commentsId]?.comments?.find(
-        (c) => String(c.id) === String(id)
-      );
+      findComment(state.comments[_for]?.[commentsId], id);
 
 export default commentsSlice.reducer;

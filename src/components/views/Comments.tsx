@@ -108,6 +108,8 @@ const Comments: React.FC<CommentsProps> = ({
     handleToggleComments,
     handleClearComments,
     comments,
+    openComments,
+    loadError,
     shouldShowSubmitHeading,
     handleToggleSubmitHeading,
     isSubmitHeadingLoading,
@@ -124,6 +126,7 @@ const Comments: React.FC<CommentsProps> = ({
     headingCommentCount,
     _for,
   });
+  const allComments = React.useMemo(() => [...comments, ...openComments], [comments, openComments]);
   const {
     readMode,
     handleCycleReadMode,
@@ -138,11 +141,11 @@ const Comments: React.FC<CommentsProps> = ({
     handleUnselectAll,
     notice,
     showNoRepliesNotice,
-  } = useCommentsHeadingTools(_for, commentsId, comments);
+  } = useCommentsHeadingTools(_for, commentsId, allComments);
   /** A heading icon shows loading.gif: the read mode stays as it is until it is done. */
   const isHeadingLoading = isBodyFetchingAuto || isBodyFetchingSelected;
   /** Selected (hasMoreReplies) comments of this section: refresh and unselect all show while any exist. */
-  const hasSelectedComments = comments.some((comment) => comment.hasMoreReplies);
+  const hasSelectedComments = allComments.some((comment) => comment.hasMoreReplies);
   /** Signed out: no read mode icon (every read is anonymous). */
   const authenticated = useSelector((state: RootState) => state.session.authenticated);
 
@@ -188,12 +191,12 @@ const Comments: React.FC<CommentsProps> = ({
                     loading={isBodyFetchingAuto}
                   />
                 )}
-                {isOpen && comments.length > 0 && (
+                {isOpen && allComments.length > 0 && (
                   <button
                     type="button"
                     className={styles['clearCommentsBadge']}
                     title="Clear all comments for this content"
-                    aria-label={`Clear all ${comments.length} comments for this content`}
+                    aria-label={`Clear all ${allComments.length} comments for this content`}
                     onClick={(e) => {
                       e.stopPropagation();
                       handleClearComments();
@@ -206,7 +209,7 @@ const Comments: React.FC<CommentsProps> = ({
                 {isOpen && hasSelectedComments && (
                   <HeadingTool icon={bodyRefreshIcon} label="Refresh the selected comments' bodies" onClick={handleRefreshBodies} loading={isBodyFetchingSelected} />
                 )}
-                {isOpen && comments.length > 0 && (
+                {isOpen && allComments.length > 0 && (
                   <HeadingTool icon={selectAllIcon} label="Select all comments" onClick={handleSelectAll} />
                 )}
                 {isOpen && hasSelectedComments && (
@@ -221,7 +224,7 @@ const Comments: React.FC<CommentsProps> = ({
                 )}
               </h2>
             </div>
-            {notice && <p role="status" className={styles['headingNotice']}>{notice}</p>}
+            {(notice ?? loadError) && <p role="status" className={styles['headingNotice']}>{notice ?? loadError}</p>}
             {isOpen && (
               <div className={styles['content']}>
                 <ul className={styles['commentsList']}>

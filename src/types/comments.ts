@@ -2,8 +2,10 @@ export type CommentAuthorType = 'b' | 'm' | 'u';
 
 export type CommentContentType = 'message' | 'tutorial' | 'course' | 'quiz';
 
+export type OpenCommentSide = 'higher' | 'lower';
+
 export interface CommentItem {
-  /** Unique id: composite "userId:commentId" */
+  /** Unique id: composite "userId:commentId"; "open:commentId" for an open comment */
   id: string;
   date: string;
   body: string;
@@ -22,6 +24,12 @@ export interface CommentItem {
   hasMoreReplies?: boolean;
   visibility?: string;
   status?: number;
+  /** Open comments only (group 3): which warehouse table holds it, and so which route reads its replies. */
+  side?: OpenCommentSide;
+  /** Open comments: the server has replies no read brought yet. */
+  moreReplies?: boolean;
+  /** Open comments: how many direct replies the next "show more replies" skips. */
+  replySkip?: number;
 }
 
 export interface CommentFormData {
@@ -52,8 +60,9 @@ export function mutateRoleToCommentAuthor(
   switch (mutateRole) {
     case 'ROLE_ADMIN':
       return 'b';
-    case 'ROLE_USER':
     case 'ROLE_MODERATOR':
+      return 'u';
+    case 'ROLE_USER':
     default:
       return 'm';
   }

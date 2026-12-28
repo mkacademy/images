@@ -68,9 +68,16 @@ export interface CommentsTreeSessionFields {
   mutateRole: string | null;
 }
 
-/** Body of a comments-tree request: the session fields plus every resolver's ContentQuery. */
+/** One page of a content's open comments, read with its root tree. */
+export interface OpenPageQuery {
+  pageId: number;
+  skip: number;
+  take: number;
+}
+
+/** Body of a comments-tree request: the session fields plus every resolver's ContentQuery (and `open`, see OpenPageQuery). */
 export type CommentsTreePayload = CommentsTreeSessionFields & {
-  [resolver: string]: CommentContentQuery | number | string | null | undefined;
+  [resolver: string]: CommentContentQuery | OpenPageQuery | number | string | null | undefined;
 };
 
 type PathsOf<T> = { [K in keyof T]: T[K] extends string ? T[K] : PathsOf<T[K]> }[keyof T];

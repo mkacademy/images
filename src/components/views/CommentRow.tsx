@@ -9,6 +9,7 @@ import { commentPayloadKind, hasCommentLink } from '../../library/commentLink';
 import { isValidDataUrl } from '../../library/imageUtils';
 import { placeholder } from '../../utils';
 import { statusColor } from '../../library/statusColor';
+import { isOpenComment } from '../../library/openComments';
 import * as styles from '../../styles/comments.module.css';
 import LinkifiedText from '../LinkifiedText';
 import OpenContentDialog from './OpenContentDialog';
@@ -74,8 +75,9 @@ const CommentRow = React.memo(function CommentRow({
   /** The dialog that opens this comment's content in another app is open. */
   const [isOpeningContent, setIsOpeningContent] = React.useState(false);
   const payload = React.useMemo(
-    () => (comment ? commentPayload(comment) : null),
-    [comment?.body, comment?.contentType, comment?.imageurl]
+    // An open comment is text only, whatever it says.
+    () => (comment && !isOpenComment(comment) ? commentPayload(comment) : null),
+    [comment?.id, comment?.body, comment?.contentType, comment?.imageurl]
   );
   if (!comment) return null;
 
@@ -83,7 +85,9 @@ const CommentRow = React.memo(function CommentRow({
   // Replies in the store, but hidden: "show collapsed replies" (no fetch).
   const hasCollapsedReplies = runLength > 0 && !isExpanded;
   // Selected, with no reply in the store, and past the levels a tree read reaches, so a fetch may find some: "show more replies".
-  const canFetchReplies = !!comment.hasMoreReplies && !hasReplies && pastTreeLimit && !hideShowMoreReplies;
+  // An open comment says itself when the server has more, even with some shown.
+  const canFetchReplies = !!comment.hasMoreReplies && !hideShowMoreReplies
+    && (isOpenComment(comment) ? !!comment.moreReplies : !hasReplies && pastTreeLimit);
   const bodyIsPayload = payload?.source === 'body';
   // Message comments only. A widgets payload has no image to show: its background says what it is.
   const imageurl = comment.imageurl ?? '';

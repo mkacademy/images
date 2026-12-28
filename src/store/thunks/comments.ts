@@ -24,10 +24,13 @@ import {
   isPrivateCommentsRead,
 } from '../../library/commentsReadMode';
 import { commentBodyPathFor, type CommentsBodyPath } from '../../library/comments-api-body';
-import { clearContentComments, countCommentsBodyFetch, type CommentsFor } from '../slices/commentsSlice';
+import { OPEN_BODIES_BATCH, OPEN_COMMENTS_TAKE } from '../../library/openComments';
+import { clearContentComments, countCommentsBodyFetch, receiveOpenComments, type CommentsFor } from '../slices/commentsSlice';
 import {
   fetchCommentsBody,
   fetchCommentsTree,
+  fetchOpenBodies,
+  fetchOpenReplies,
   type CommentsBodyFetchSource,
   type FetchCommentsTreeArg,
 } from './commentsRequests';
@@ -40,11 +43,17 @@ export const COMMENTS_FETCH_DELAY_MS = 2000;
 const sectionComments = (state: RootState, _for: CommentsFor, commentsId: number): CommentItem[] =>
   state.comments[_for]?.[commentsId]?.comments ?? [];
 
+const openCommentsOf = (state: RootState, _for: CommentsFor, commentsId: number): CommentItem[] =>
+  state.comments[_for]?.[commentsId]?.open?.comments ?? [];
+
 /** The section's last read under that parent was this one (see commentsReadKey). */
 const hasRead = (state: RootState, _for: CommentsFor, commentsId: number, readKey: string): boolean =>
   !!state.comments[_for]?.[commentsId]?.readKeys?.includes(readKey);
 
 const hasBody = (comment: CommentItem) => typeof comment.body === 'string' && comment.body.length > 0;
+
+const openSkeletons = (state: RootState, _for: CommentsFor, commentsId: number): CommentItem[] =>
+  openCommentsOf(state, _for, commentsId).filter((c) => !hasBody(c));
 
 /** A section's queue of body fetches in flight; `stop` ends it at once, with the request it is on. */
 interface BodyQueue {
@@ -70,7 +79,8 @@ const currentScreen = (): string => window.location.pathname;
  * the read mode the section has when the queue starts (effectiveCommentsReadMode; the heading's read mode
  * icon is frozen meanwhile). The queue waits COMMENTS_FETCH_DELAY_MS once; a failed request does not stop
  * the rest. Clearing the section stops the queue at once (clearComments); leaving `screen` stops it after
- * the request it is on. Collapsing the section does not. Returns how many comments were queued.
+ * the request it is on. Collapsing the section does not. Open comments (`open`) go first, 100 per request.
+ * Returns how many comments were queued.
  */
 const fetchBodies = (
   _for: CommentsFor,
@@ -78,6 +88,7 @@ const fetchBodies = (
   comments: CommentItem[],
   source: CommentsBodyFetchSource,
   screen: string = currentScreen(),
+  open: CommentItem[] = [],
 ): AppThunk<number> => (dispatch, getState) => {
   if (screen !== currentScreen()) return 0;
   const queue = new Map<string, { path: CommentsBodyPath; userId: number; commentId: number }>();
@@ -91,7 +102,8 @@ const fetchBodies = (
       || userId < 1) continue;
     queue.set(String(id), { path: commentBodyPathFor(userRole, contentType), userId, commentId });
   }
-  if (queue.size === 0) return 0;
+  const openIds = open.map((c) => c.id);
+  if (queue.size === 0 && openIds.length === 0) return 0;
 
   const readMode = effectiveCommentsReadMode(getState(), _for, commentsId);
   let stopped = false;
@@ -117,6 +129,18 @@ const fetchBodies = (
     dispatch(countCommentsBodyFetch({ _for, commentsId, source, step: 1 }));
     try {
       await new Promise((resolve) => { setTimeout(resolve, COMMENTS_FETCH_DELAY_MS); });
+      for (let from = 0; from < openIds.length; from += OPEN_BODIES_BATCH) {
+        if (stopped || screen !== currentScreen()) break;
+        const wanted = new Set(openIds.slice(from, from + OPEN_BODIES_BATCH));
+        // Gone meanwhile, or loaded by another queue: not asked for.
+        const batch = openCommentsOf(getState(), _for, commentsId)
+          .filter((c) => wanted.has(c.id) && (source === 'selected' || !c.body));
+        if (batch.length === 0) continue;
+        const idsOf = (side: CommentItem['side']) => batch.filter((c) => c.side === side).map((c) => Number(c.commentId));
+        const sent = dispatch(fetchOpenBodies({ _for, commentsId, higher: idsOf('higher'), lower: idsOf('lower') }));
+        request = sent;
+        await sent;
+      }
       for (const [id, { path, userId, commentId }] of queue) {
         if (stopped || screen !== currentScreen()) break;
         const state = getState();
@@ -144,7 +168,7 @@ const fetchBodies = (
     }
   };
   void fetchOneByOne();
-  return queue.size;
+  return queue.size + openIds.length;
 };
 
 /** Heading's x badge: drops the section's comments and stops the body fetches still queued for them. */
@@ -153,16 +177,19 @@ export const clearComments = (_for: CommentsFor, commentsId: number): AppThunk<v
   dispatch(clearContentComments({ _for, commentsId }));
 };
 
-/** A tree's skeletons, then the bodies of those not loaded yet (loaded ones keep theirs). */
-const fetchTreeThenBodies = (arg: FetchCommentsTreeArg): AppThunk<Promise<void>> => async (dispatch, getState) => {
+/** A tree's skeletons, then the bodies of those not loaded yet (loaded ones keep theirs). Answers why a part is missing. */
+const fetchTreeThenBodies = (arg: FetchCommentsTreeArg): AppThunk<Promise<string | undefined>> => async (dispatch, getState) => {
   const { _for, commentsId } = arg;
   const screen = currentScreen();
   const result = await dispatch(fetchCommentsTree(arg));
-  if (!fetchCommentsTree.fulfilled.match(result)) return;
-  const fetchedIds = new Set(result.payload.map((c) => String(c.id)));
+  if (!fetchCommentsTree.fulfilled.match(result)) return `Comments could not be loaded: ${result.payload ?? 'unknown error'}`;
+  const { comments, open, error } = result.payload;
+  const fetchedIds = new Set(comments.map((c) => String(c.id)));
   const skeletons = sectionComments(getState(), _for, commentsId)
     .filter((c) => fetchedIds.has(String(c.id)) && !hasBody(c));
-  dispatch(fetchBodies(_for, commentsId, skeletons, 'auto', screen));
+  dispatch(fetchBodies(_for, commentsId, skeletons, 'auto', screen, openSkeletons(getState(), _for, commentsId)));
+  if (error) return `Coauthor comments could not be loaded: ${error}`;
+  return open?.error && `Some comments could not be loaded: ${open.error}`;
 };
 
 /** Root comments tree of each area: one request covers bosses, minions and underbosses. */
@@ -172,8 +199,8 @@ const ROOT_TREE_BY_FOR: Record<CommentsFor, (args: CommentsTreeRootArgs) => Comm
   quiz: getSiftersDashboardsTreePayload,
 };
 
-/** The section's root comments: the first ones, or the next ones once some are loaded. */
-export const fetchRootComments = (_for: CommentsFor, commentsId: number): AppThunk<Promise<void>> =>
+/** The section's root comments, coauthor and open: the first ones, or the next ones once some are loaded. */
+export const fetchRootComments = (_for: CommentsFor, commentsId: number): AppThunk<Promise<string | undefined>> =>
   async (dispatch, getState) => {
     const state = getState();
     const readMode = effectiveCommentsReadMode(state, _for, commentsId);
@@ -191,7 +218,8 @@ export const fetchRootComments = (_for: CommentsFor, commentsId: number): AppThu
         : {},
       readMode,
     });
-    await dispatch(fetchTreeThenBodies({ _for, commentsId, path, payload, readKey }));
+    const open = { pageId: commentsId, skip: state.comments[_for]?.[commentsId]?.open?.skip ?? 0, take: OPEN_COMMENTS_TAKE };
+    return dispatch(fetchTreeThenBodies({ _for, commentsId, path, payload: { ...payload, open }, readKey }));
   };
 
 /** Reply tree under a comment, by that comment's content type. */
@@ -210,13 +238,13 @@ export const fetchCommentReplies = (
   _for: CommentsFor,
   commentsId: number,
   comment: CommentItem,
-): AppThunk<Promise<void>> => async (dispatch, getState) => {
+): AppThunk<Promise<string | undefined>> => async (dispatch, getState) => {
   const state = getState();
   const parentIDs = state.comments[_for]?.[commentsId]?.parentIDs ?? [];
   const buildReplyTree = REPLY_TREE_BY_TYPE[comment.contentType]?.(_for);
-  if (parentIDs.length === 0 || !buildReplyTree) return;
+  if (parentIDs.length === 0 || !buildReplyTree) return undefined;
   const id = String(comment.id);
-  if (sectionComments(state, _for, commentsId).some((c) => c.parentId === id)) return;
+  if (sectionComments(state, _for, commentsId).some((c) => c.parentId === id)) return undefined;
   const { commentId, userId } = parseCommentId(id);
   const readMode = effectiveCommentsReadMode(state, _for, commentsId);
   const readKey = commentsReadKey(state.session, readMode, id);
@@ -232,15 +260,36 @@ export const fetchCommentReplies = (
       : {},
     readMode,
   });
-  await dispatch(fetchTreeThenBodies({ _for, commentsId, userId, path, payload, readKey }));
+  return dispatch(fetchTreeThenBodies({ _for, commentsId, userId, path, payload, readKey }));
+};
+
+/** The next replies to an open comment, and theirs. */
+export const fetchOpenCommentReplies = (
+  _for: CommentsFor,
+  commentsId: number,
+  id: string,
+): AppThunk<Promise<string | undefined>> => async (dispatch, getState) => {
+  const target = openCommentsOf(getState(), _for, commentsId).find((c) => c.id === id);
+  if (!target?.side) return undefined;
+  const screen = currentScreen();
+  const skip = target.replySkip ?? 0;
+  const result = await dispatch(fetchOpenReplies({ parentId: Number(target.commentId), side: target.side, skip }));
+  if (!fetchOpenReplies.fulfilled.match(result)) return `The replies could not be loaded: ${result.payload ?? 'unknown error'}`;
+  // Cleared meanwhile: nothing to hang them on.
+  if (!openCommentsOf(getState(), _for, commentsId).some((c) => c.id === id)) return undefined;
+  dispatch(receiveOpenComments({ _for, commentsId, parentId: id, skip, ...result.payload }));
+  dispatch(fetchBodies(_for, commentsId, [], 'auto', screen, openSkeletons(getState(), _for, commentsId)));
+  return result.payload.error && `Some replies could not be loaded: ${result.payload.error}`;
 };
 
 /** Heading refresh: the selected comments' bodies again, skeleton or not. */
 export const refreshSelectedBodies = (_for: CommentsFor, commentsId: number): AppThunk<number> =>
   (dispatch, getState) => dispatch(fetchBodies(
-    _for, commentsId, sectionComments(getState(), _for, commentsId).filter((c) => c.hasMoreReplies), 'selected'));
+    _for, commentsId, sectionComments(getState(), _for, commentsId).filter((c) => c.hasMoreReplies), 'selected',
+    undefined, openCommentsOf(getState(), _for, commentsId).filter((c) => c.hasMoreReplies)));
 
 /** Heading rescan: the bodies of this section's skeletons. Returns how many it queued. */
 export const rescanSkeletons = (_for: CommentsFor, commentsId: number): AppThunk<number> =>
   (dispatch, getState) => dispatch(fetchBodies(
-    _for, commentsId, sectionComments(getState(), _for, commentsId).filter((c) => !hasBody(c)), 'rescan'));
+    _for, commentsId, sectionComments(getState(), _for, commentsId).filter((c) => !hasBody(c)), 'rescan',
+    undefined, openSkeletons(getState(), _for, commentsId)));
