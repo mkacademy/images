@@ -17,9 +17,8 @@ import {
   getCommentDepth,
   buildDisplayItems as buildDisplayItemsUtil,
   getDescendantIds,
-  getIdsPastTreeLimit,
 } from '../library/commentsDisplay';
-import { effectiveCommentsReadMode, isPrivateCommentsRead, readParentOf } from '../library/commentsReadMode';
+import { effectiveCommentsReadMode, isPrivateCommentsRead } from '../library/commentsReadMode';
 import { isOpenComment, ownOpenCommentsWithParents } from '../library/openComments';
 
 export interface UseCommentsReadOnlyParams {
@@ -192,13 +191,6 @@ export const useCommentsReadOnly = ({
     [comments, openComments, getDepth, expandedMoreReplies, collapsedReplies]
   );
 
-  const readKeys = useSelector((state: RootState) => state.comments[_for]?.[commentsId]?.readKeys);
-  /** Comments whose replies no tree read asked for (too deep): selected, they offer "show more replies". */
-  const idsPastTreeLimit = React.useMemo(
-    () => getIdsPastTreeLimit(comments, new Set((readKeys ?? []).map(readParentOf))),
-    [comments, readKeys]
-  );
-
   const onToggleSelected = React.useCallback(
     (id: string, selected: boolean) => {
       dispatch(setCommentsSelected({ _for, commentsId, ids: [id], selected }));
@@ -212,7 +204,7 @@ export const useCommentsReadOnly = ({
     setExpandedMoreReplies((prev) => new Set(prev).add(id));
   }, []);
 
-  /** "show more replies" (comment past the tree limit, with no reply in the store): fetches them at once. It stays selected. */
+  /** "show more replies" (the server has replies no read brought): fetches them at once. It stays selected. */
   const onShowMoreReplies = React.useCallback(
     (comment: CommentItem) => {
       if (loadingRepliesTimerRef.current) return;
@@ -285,7 +277,6 @@ export const useCommentsReadOnly = ({
     onShowMoreReplies,
     onShowCollapsedReplies,
     loadingRepliesId,
-    idsPastTreeLimit,
     handleCollapseReplies,
     handleUncollapseReplies,
     toggleDepthReplies,

@@ -33,18 +33,12 @@ export const COMMENTS_TREE_PATHS = {
   },
   viaDashboards: {
     siftersDashboards: `/via-dashboards/sifters-dashboards${TREE}`,
-    siftersFilters: `/via-dashboards/sifters-filters${TREE}`,
-    siftersHighersifters: `/via-dashboards/sifters-highersifters${TREE}`,
   },
   viaSifters: {
-    siftersDashboards: `/via-sifters/sifters-dashboards${TREE}`,
-    siftersFilters: `/via-sifters/sifters-filters${TREE}`,
     siftersHighersifters: `/via-sifters/sifters-highersifters${TREE}`,
   },
   viaFilters: {
-    siftersDashboards: `/via-filters/sifters-dashboards${TREE}`,
     siftersFilters: `/via-filters/sifters-filters${TREE}`,
-    siftersHighersifters: `/via-filters/sifters-highersifters${TREE}`,
   },
 } as const;
 

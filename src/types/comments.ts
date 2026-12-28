@@ -26,7 +26,7 @@ export interface CommentItem {
   status?: number;
   /** Open comments only (group 3): which warehouse table holds it, and so which route reads its replies. */
   side?: OpenCommentSide;
-  /** Open comments: the server has replies no read brought yet. */
+  /** The server has replies no read brought: more than one read takes, or their level failed or was past the last one. */
   moreReplies?: boolean;
   /** Open comments: how many direct replies the next "show more replies" skips. */
   replySkip?: number;

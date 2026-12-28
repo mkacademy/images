@@ -117,7 +117,6 @@ const Comments: React.FC<CommentsProps> = ({
     onShowMoreReplies,
     onShowCollapsedReplies,
     loadingRepliesId,
-    idsPastTreeLimit,
     handleCollapseReplies,
     handleUncollapseReplies,
     toggleDepthReplies,
@@ -230,7 +229,7 @@ const Comments: React.FC<CommentsProps> = ({
                 <ul className={styles['commentsList']}>
                   {displayItems.map((item) => {
                     if (item.type !== 'comment') return null;
-                    const { comment, depth, hasReplies, showMore } = item;
+                    const { comment, depth, showMore } = item;
                     const commentIdStr = String(comment.id);
                     const runLength = showMore?.comments.length ?? 0;
                     const isExpanded = expandedMoreReplies.has(commentIdStr);
@@ -242,8 +241,6 @@ const Comments: React.FC<CommentsProps> = ({
                         commentId={commentIdStr}
                         depth={depth}
                         runLength={runLength}
-                        hasReplies={hasReplies}
-                        pastTreeLimit={idsPastTreeLimit.has(commentIdStr)}
                         isExpanded={isExpanded}
                         onToggleSelected={onToggleSelected}
                         isLoadingReplies={loadingRepliesId === commentIdStr}

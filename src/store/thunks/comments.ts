@@ -233,7 +233,7 @@ const REPLY_TREE_BY_TYPE: Record<
   quiz: () => getSiftersDashboardsTreeReplyPayload,
 };
 
-/** The replies of one comment, unless the store already has some (they only need showing). */
+/** The replies of one comment, unless the store already has them all (they only need showing). */
 export const fetchCommentReplies = (
   _for: CommentsFor,
   commentsId: number,
@@ -244,7 +244,7 @@ export const fetchCommentReplies = (
   const buildReplyTree = REPLY_TREE_BY_TYPE[comment.contentType]?.(_for);
   if (parentIDs.length === 0 || !buildReplyTree) return undefined;
   const id = String(comment.id);
-  if (sectionComments(state, _for, commentsId).some((c) => c.parentId === id)) return undefined;
+  if (!comment.moreReplies && sectionComments(state, _for, commentsId).some((c) => c.parentId === id)) return undefined;
   const { commentId, userId } = parseCommentId(id);
   const readMode = effectiveCommentsReadMode(state, _for, commentsId);
   const readKey = commentsReadKey(state.session, readMode, id);

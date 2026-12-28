@@ -34,10 +34,6 @@ export interface CommentRowProps {
   depth: number;
   /** Number of replies in the collapsed "run" for this comment (structural, from buildDisplayItems). Above 0, the row offers "show collapsed replies". */
   runLength: number;
-  /** The comment has replies in the store, shown or collapsed. */
-  hasReplies: boolean;
-  /** Too deep for the tree read that brought it: its replies were never asked for (getIdsPastTreeLimit). */
-  pastTreeLimit: boolean;
   isExpanded: boolean;
   /** Avatar click: select / unselect (hasMoreReplies). */
   onToggleSelected: (id: string, selected: boolean) => void;
@@ -57,8 +53,6 @@ const CommentRow = React.memo(function CommentRow({
   commentId,
   depth,
   runLength,
-  hasReplies,
-  pastTreeLimit,
   isExpanded,
   onToggleSelected,
   isLoadingReplies,
@@ -84,10 +78,8 @@ const CommentRow = React.memo(function CommentRow({
   const isReply = depth > 0;
   // Replies in the store, but hidden: "show collapsed replies" (no fetch).
   const hasCollapsedReplies = runLength > 0 && !isExpanded;
-  // Selected, with no reply in the store, and past the levels a tree read reaches, so a fetch may find some: "show more replies".
-  // An open comment says itself when the server has more, even with some shown.
-  const canFetchReplies = !!comment.hasMoreReplies && !hideShowMoreReplies
-    && (isOpenComment(comment) ? !!comment.moreReplies : !hasReplies && pastTreeLimit);
+  // Selected, and the server has replies no read brought (the read says so), even with some shown: "show more replies".
+  const canFetchReplies = !!comment.hasMoreReplies && !hideShowMoreReplies && !!comment.moreReplies;
   const bodyIsPayload = payload?.source === 'body';
   // Message comments only. A widgets payload has no image to show: its background says what it is.
   const imageurl = comment.imageurl ?? '';

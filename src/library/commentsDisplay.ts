@@ -69,39 +69,27 @@ export function getDescendantIds(comments: CommentItem[], ids: Iterable<string>)
 }
 
 /**
- * Levels of comments one tree read goes down: gateway's `gateway.comments-tree.max-reply-rounds`. Keep both equal.
+ * Takes over what a comments read says about the replies still on the server (`moreReplies`), for the comments
+ * already here: each one it brought again, and the one whose replies were read (`readParent`), which has them all now.
  */
-export const COMMENTS_TREE_MAX_LEVELS = 40;
-
-/**
- * Ids of the comments the tree reads stopped at: more than `maxLevels` levels under the start of the read that
- * brought them, so their replies were never asked for. Levels count from 1, starting over under each comment
- * whose replies were fetched (`fetchedIds`); those are never past the limit themselves.
- */
-export function getIdsPastTreeLimit(
-  comments: CommentItem[],
-  fetchedIds: Set<string>,
-  maxLevels: number = COMMENTS_TREE_MAX_LEVELS
-): Set<string> {
-  const levels = new Map<string, number>();
-  const out = new Set<string>();
-  // Parents come before their children in this order.
-  for (const c of sortCommentsDepthFirst(comments)) {
-    const id = String(c.id);
-    const parentId = String(c.parentId ?? '');
-    const level = fetchedIds.has(parentId) ? 1 : (levels.get(parentId) ?? 0) + 1;
-    levels.set(id, level);
-    if (level > maxLevels && !fetchedIds.has(id)) out.add(id);
-  }
-  return out;
+export function applyMoreReplies(
+  known: CommentItem[],
+  read: CommentItem[],
+  keyOf: (comment: CommentItem) => string,
+  readParent?: string,
+): void {
+  const more = new Map(read.map((c) => [keyOf(c), !!c.moreReplies]));
+  known.forEach((c) => {
+    const hasMore = String(c.id) === readParent ? false : more.get(keyOf(c));
+    if (hasMore) c.moreReplies = true;
+    else if (hasMore === false) delete c.moreReplies;
+  });
 }
 
 export type DisplayItem = {
   type: 'comment';
   comment: CommentItem;
   depth: number;
-  /** The comment has replies in the store, shown or collapsed. */
-  hasReplies: boolean;
   /** The collapsed replies, when there are any. */
   showMore?: { comments: CommentItem[]; depths: number[] };
 };
@@ -225,7 +213,6 @@ export function buildDisplayItems(
     }
   }
 
-  const repliedIds = new Set(sorted.map((c) => String(c.parentId ?? '')));
 
   // Second pass: build the flattened display items based on expansion state.
   const items: DisplayItem[] = [];
@@ -251,7 +238,6 @@ export function buildDisplayItems(
         type: 'comment',
         comment,
         depth,
-        hasReplies: replies.length > 0,
         showMore: replies.length > 0
           ? { comments: replies, depths: replies.map((c) => depthsById.get(String(c.id)) ?? 0) }
           : undefined,
@@ -266,7 +252,7 @@ export function buildDisplayItems(
         ? { comments: run.comments, depths: run.depths }
         : undefined;
 
-    items.push({ type: 'comment', comment, depth, hasReplies: repliedIds.has(idStr), showMore });
+    items.push({ type: 'comment', comment, depth, showMore });
   }
 
   return items;

@@ -6,6 +6,7 @@ import { signedOut } from './sessionSlice';
 import { isOpenCommentId, mergeOpenRead, type OpenCommentsEntry, type OpenCommentsRead } from '../../library/openComments';
 import type { OpenPageQuery } from '../../library/comments-api-trees';
 import { placeByTitle } from '../../library/commentParentType';
+import { applyMoreReplies } from '../../library/commentsDisplay';
 import { nextCommentsReadMode, readParentOf, type CommentsReadMode } from '../../library/commentsReadMode';
 
 export type CommentsFor = 'course' | 'quiz' | 'tutorial';
@@ -20,7 +21,7 @@ export interface CommentsEntry {
    * effectiveCommentsReadMode).
    */
   readMode?: CommentsReadMode;
-  /** The last tree read completed under each parent (commentsReadKey): repeating it only asks for newer comments. Also remembers whose replies were fetched (getIdsPastTreeLimit). */
+  /** The last tree read completed under each parent (commentsReadKey): repeating it only asks for newer comments. */
   readKeys?: string[];
   /**
    * Queues of body fetches in flight in this section, by heading loader: `auto` (auto + rescan
@@ -168,6 +169,7 @@ const commentsSlice = createSlice({
         entry.readKeys = [...(entry.readKeys ?? []).filter((key) => readParentOf(key) !== readParent), readKey];
       const ids = new Set(entry.comments.map((c) => String(c.id)));
       const molds = new Set(entry.comments.map(moldKey));
+      if (!error) applyMoreReplies(entry.comments, comments, moldKey, readParent);
       // Tree rows are skeletons: never let one replace a comment already here, or its body would be wiped.
       for (const comment of comments) {
         const id = String(comment.id);
