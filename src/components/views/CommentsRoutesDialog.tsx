@@ -12,9 +12,9 @@ interface CommentsRoutesDialogProps {
 const ORDER: CommentAuthorType[] = ['b', 'm', 'u'];
 
 const COMMENT_AUTHOR_LABELS: Record<CommentAuthorType, string> = {
-  b: 'Bosses comments',
-  m: 'Minions comments',
-  u: 'Underbosses comments',
+  b: 'Admins comments',
+  m: 'Members comments',
+  u: 'Mediators comments',
 };
 
 /** Select all / unselect all when more than one author route is present / has selections. */
