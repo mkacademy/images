@@ -1,9 +1,26 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import type { RootState } from '../types';
-import { CommentItem, parseCommentId } from '../../types/comments';
-import { fetchCommentsBody, fetchCommentsTree, fetchOpenBodies, type CommentsBodyFetchSource } from '../thunks/commentsRequests';
+import { CommentItem, mutateRoleToCommentAuthor, parseCommentId, type OpenCommentSide } from '../../types/comments';
+import {
+  fetchCommentsBody,
+  fetchCommentsTree,
+  fetchOpenBodies,
+  saveOpenComment,
+  saveOpenEdit,
+  type CommentsBodyFetchSource,
+  type SaveOpenEditArg,
+} from '../thunks/commentsRequests';
 import { signedOut } from './sessionSlice';
-import { isOpenCommentId, mergeOpenRead, type OpenCommentsEntry, type OpenCommentsRead } from '../../library/openComments';
+import {
+  isOpenCommentId,
+  mergeOpenRead,
+  openCommentId,
+  replySide,
+  sortOpenComments,
+  type OpenCommentsEntry,
+  type OpenCommentsRead,
+} from '../../library/openComments';
+import { isDeletedCommentBody } from '../../library/commentsVisibility';
 import type { OpenPageQuery } from '../../library/comments-api-trees';
 import { placeByTitle } from '../../library/commentParentType';
 import { applyMoreReplies } from '../../library/commentsDisplay';
@@ -39,10 +56,26 @@ export interface CommentsEntry {
 
 type CommentsByKey = Record<number, CommentsEntry>;
 
+/** A new open comment the server did not save. */
+export interface FailedComment extends CommentsSection {
+  id: string;
+  body: string;
+  reason: string;
+}
+
+/** An open comment's edit or delete the server did not save. */
+export interface FailedEdit extends SaveOpenEditArg {
+  reason: string;
+}
+
 export interface CommentsState {
   course: CommentsByKey;
   tutorial: CommentsByKey;
   quiz: CommentsByKey;
+  /** Shown in FailedCommentDialog; closing it removes that comment from the store. */
+  failedComment: FailedComment | null;
+  /** Shown in FailedEditDialog until the user retries the edit or discards it. */
+  failedEdit: FailedEdit | null;
 }
 
 /** One content's comments section. */
@@ -55,6 +88,8 @@ const initialState: CommentsState = {
   course: {},
   tutorial: {},
   quiz: {},
+  failedComment: null,
+  failedEdit: null,
 };
 
 const newEntry = (isOpen: boolean): CommentsEntry => ({
@@ -85,6 +120,25 @@ const moldKey = (c: CommentItem) =>
 /** A comment of a section by item id, coauthor or open. */
 const findComment = (entry: CommentsEntry | undefined, id: string): CommentItem | undefined =>
   (isOpenCommentId(id) ? entry?.open?.comments : entry?.comments)?.find((c) => String(c.id) === String(id));
+
+/** Puts a failed edit's comment back to the text it had before. */
+const restoreEdit = (state: CommentsState, { _for, commentsId, id, previousBody }: FailedEdit): void => {
+  const comment = findComment(state[_for][commentsId], id);
+  if (comment) comment.body = previousBody;
+};
+
+const removeOpenComment = (state: CommentsState, { _for, commentsId, id }: CommentsSection & { id: string }): void => {
+  const open = state[_for][commentsId]?.open;
+  if (open) open.comments = open.comments.filter((c) => c.id !== id);
+};
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** Now, as the server writes a comment's date. */
+const commentDate = (now: Date): string => {
+  const two = (value: number) => String(value).padStart(2, '0');
+  return `${MONTHS[now.getMonth()]} ${now.getDate()}, ${now.getFullYear()} ${two(now.getHours())}:${two(now.getMinutes())}`;
+};
 
 const commentsSlice = createSlice({
   name: 'comments',
@@ -121,6 +175,56 @@ const commentsSlice = createSlice({
       // Signed out or cleared meanwhile.
       if (!entry || entry.isOpen === undefined) return;
       mergeOpenRead((entry.open ??= { comments: [], skip: 0 }), action.payload);
+    },
+    /** A new open comment or reply, shown at once under a temporary (negative) id: writeOpenComment saves it. */
+    addOpenComment(
+      state,
+      action: PayloadAction<CommentsSection & {
+        tempId: number;
+        parentId?: string;
+        body: string;
+        userId: number;
+        authorName: string;
+        role: string | null;
+      }>,
+    ) {
+      const { _for, commentsId, tempId, parentId, body, userId, authorName, role } = action.payload;
+      const entry = state[_for][commentsId];
+      if (!entry) return;
+      const parentSide: OpenCommentSide | undefined = parentId ? findComment(entry, parentId)?.side : undefined;
+      (entry.open ??= { comments: [], skip: 0 }).comments.push({
+        id: openCommentId(tempId),
+        commentId: tempId,
+        side: replySide(parentSide),
+        date: commentDate(new Date()),
+        body,
+        owner: true,
+        authorName,
+        userId,
+        userRole: mutateRoleToCommentAuthor(role),
+        contentType: 'message',
+        ...(parentId ? { parentId } : {}),
+      });
+    },
+    /** An open comment's new text (`~` deletes it), shown at once: editOpenComment saves it. */
+    updateOpenComment(state, action: PayloadAction<CommentsSection & { id: string; body: string }>) {
+      const { _for, commentsId, id, body } = action.payload;
+      const comment = findComment(state[_for][commentsId], id);
+      if (comment) comment.body = body;
+    },
+    /** FailedCommentDialog closed: the comment goes. */
+    closeFailedComment(state) {
+      if (state.failedComment) removeOpenComment(state, state.failedComment);
+      state.failedComment = null;
+    },
+    /** FailedEditDialog "Retry": the dialog closes; the retry is a new edit. */
+    clearFailedEdit(state) {
+      state.failedEdit = null;
+    },
+    /** FailedEditDialog "Discard edit": the comment goes back to what it was. */
+    restoreFailedEdit(state) {
+      if (state.failedEdit) restoreEdit(state, state.failedEdit);
+      state.failedEdit = null;
     },
     /** Heading icon: the read mode after `current` (the section's effective one); no refetch (the next fetches use it). */
     cycleCommentsReadMode(state, action: PayloadAction<CommentsSection & { current: CommentsReadMode }>) {
@@ -208,6 +312,41 @@ const commentsSlice = createSlice({
       entry.showSubmitHeading = !!entry.isOpen;
       if (payload.kind) delete entry.reading;
     });
+    builder.addCase(saveOpenComment.fulfilled, (state, action) => {
+      const { _for, commentsId, tempId } = action.meta.arg;
+      const open = state[_for][commentsId]?.open;
+      const comment = open?.comments.find((c) => c.id === tempId);
+      if (!open || !comment) return;
+      const id = openCommentId(action.payload.id);
+      // A read brought it in before its save answered: one of them is enough.
+      if (open.comments.some((c) => c.id === id)) {
+        open.comments = open.comments.filter((c) => c.id !== tempId);
+        return;
+      }
+      comment.id = id;
+      comment.commentId = action.payload.id;
+      open.comments = sortOpenComments(open.comments);
+    });
+    builder.addCase(saveOpenComment.rejected, (state, action) => {
+      const { _for, commentsId, tempId } = action.meta.arg;
+      const comment = findComment(state[_for][commentsId], tempId);
+      if (!comment) return;
+      // One dialog: the comment it showed goes, as when it is closed.
+      if (state.failedComment) removeOpenComment(state, state.failedComment);
+      state.failedComment = { _for, commentsId, id: tempId, body: comment.body, reason: action.payload ?? 'unknown error' };
+    });
+    builder.addCase(saveOpenEdit.fulfilled, (state, action) => {
+      if (state.failedEdit?.id === action.meta.arg.id) state.failedEdit = null;
+    });
+    builder.addCase(saveOpenEdit.rejected, (state, action) => {
+      const { _for, commentsId, id, body } = action.meta.arg;
+      // Signed out or cleared meanwhile.
+      if (!findComment(state[_for][commentsId], id)) return;
+      if (state.failedEdit && state.failedEdit.id !== id) restoreEdit(state, state.failedEdit);
+      state.failedEdit = { ...action.meta.arg, reason: action.payload ?? 'unknown error' };
+      // A delete that was not saved: the comment is back at once, the dialog still offers to retry it.
+      if (isDeletedCommentBody(body)) restoreEdit(state, state.failedEdit);
+    });
     builder.addCase(fetchOpenBodies.fulfilled, (state, action) => {
       const { _for, commentsId } = action.meta.arg;
       const known = new Map((state[_for][commentsId]?.open?.comments ?? []).map((c) => [c.id, c]));
@@ -239,6 +378,11 @@ export const {
   toggleSubmitHeading,
   setCommentsSelected,
   receiveOpenComments,
+  addOpenComment,
+  updateOpenComment,
+  closeFailedComment,
+  clearFailedEdit,
+  restoreFailedEdit,
   cycleCommentsReadMode,
   setCommentsKind,
   countCommentsBodyFetch,

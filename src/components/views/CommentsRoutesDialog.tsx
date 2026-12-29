@@ -1,6 +1,7 @@
 import React from 'react';
 import { Button, Form, Modal } from 'react-bootstrap';
 import type { CommentAuthorType } from '../../types/comments';
+import { closeDialogOnly } from '../../library/dialogEscape';
 import type { CommentsRoutesDialogState } from '../../Hooks/useCommentsHeadingTools';
 
 interface CommentsRoutesDialogProps {
@@ -31,7 +32,7 @@ const CommentsRoutesDialog: React.FC<CommentsRoutesDialogProps> = ({ state, onHi
     return next;
   });
   return (
-    <Modal show onHide={onHide} centered aria-labelledby="comments-routes-title">
+    <Modal show onHide={onHide} onEscapeKeyDown={closeDialogOnly} centered aria-labelledby="comments-routes-title">
       <Modal.Header closeButton>
         <Modal.Title id="comments-routes-title">{isSelect ? 'Select all' : 'Unselect all'}</Modal.Title>
       </Modal.Header>

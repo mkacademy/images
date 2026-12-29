@@ -28,6 +28,9 @@ export interface UseCommentsReadOnlyParams {
   commentsId: number;
   headingCommentCount?: string;
   _for: CommentsFor;
+  /** Open comment with a reply or edit box under it: nothing hides it meanwhile, its text would be lost. */
+  typingId: string | null;
+  showNotice: (notice: string) => void;
 }
 
 const NO_COMMENTS: CommentItem[] = [];
@@ -38,6 +41,10 @@ const defaultHeadingCommentCount = (count: number) => `${count} comments`;
 // With MAX_DEPTH = 3, tier boundaries are at depths 3, 6, 9, 12, ...
 const MAX_DEPTH = 3;
 
+const CLOSE_BOX_BEFORE_SWITCH_NOTICE = 'Close the open reply or edit box first: this would hide it';
+const CLOSE_BOX_BEFORE_COLLAPSE_NOTICE = 'Close the open reply or edit box first: collapsing would hide it';
+const CLOSE_BOX_BEFORE_CLEAR_NOTICE = 'Close the open reply or edit box first: clearing would remove it';
+
 /** How long a clicked "show more replies" reads "loading... please wait". */
 const SHOW_MORE_REPLIES_LOADING_MS = 2000;
 
@@ -45,6 +52,8 @@ export const useCommentsReadOnly = ({
   commentsId,
   headingCommentCount,
   _for,
+  typingId,
+  showNotice,
 }: UseCommentsReadOnlyParams) => {
   const dispatch = useDispatch<AppDispatch>();
   const commentsSelector = useMemo(
@@ -124,9 +133,14 @@ export const useCommentsReadOnly = ({
 
   /** Heading's first icon. */
   const handleCycleKind = React.useCallback(() => {
+    const next = nextCommentsKind(kind);
+    if (typingId && !showsOpen(next)) {
+      showNotice(CLOSE_BOX_BEFORE_SWITCH_NOTICE);
+      return;
+    }
     setLoadError(null);
-    void dispatch(switchCommentsKind(_for, commentsId, nextCommentsKind(kind))).then((error) => setLoadError(error ?? null));
-  }, [dispatch, _for, commentsId, kind]);
+    void dispatch(switchCommentsKind(_for, commentsId, next)).then((error) => setLoadError(error ?? null));
+  }, [dispatch, _for, commentsId, kind, typingId, showNotice]);
 
   const handleToggleSubmitHeading = React.useCallback(() => {
     // When the user clicks to hide the submit heading, the store may quickly
@@ -175,12 +189,16 @@ export const useCommentsReadOnly = ({
 
   /** Heading's x badge: drops every comment of this content from the store. */
   const handleClearComments = React.useCallback(() => {
+    if (typingId) {
+      showNotice(CLOSE_BOX_BEFORE_CLEAR_NOTICE);
+      return;
+    }
     setExpandedMoreReplies(new Set());
     setCollapsedReplies(new Set());
     clearLoadingReplies();
     setLoadError(null);
     dispatch(clearComments(_for, commentsId));
-  }, [dispatch, _for, commentsId, clearLoadingReplies]);
+  }, [dispatch, _for, commentsId, clearLoadingReplies, typingId, showNotice]);
 
   const byId = React.useMemo(
     () =>
@@ -237,12 +255,27 @@ export const useCommentsReadOnly = ({
   const collapseReplies = React.useCallback(
     (ids: string[]) => {
       const hidden = getDescendantIds(allComments, ids);
+      if (typingId && hidden.has(typingId)) {
+        showNotice(CLOSE_BOX_BEFORE_COLLAPSE_NOTICE);
+        return;
+      }
       const replied = new Set(allComments.map((c) => String(c.parentId ?? '')));
       setExpandedMoreReplies((prev) => new Set([...prev].filter((id) => !ids.includes(id) && !hidden.has(id))));
       setCollapsedReplies((prev) => new Set([...prev, ...ids.filter((id) => replied.has(id))]));
     },
-    [allComments]
+    [allComments, typingId, showNotice]
   );
+
+  /** A reply was just written to `parentId`: opens what would hide it (its collapsed parent, the depth tiers above). */
+  const revealReplies = React.useCallback((parentId: string) => {
+    const tiers: string[] = [];
+    for (let c = byId.get(parentId); c; c = c.parentId ? byId.get(String(c.parentId)) : undefined) {
+      const depth = getDepth(c);
+      if (depth > 0 && depth % MAX_DEPTH === 0) tiers.push(String(c.id));
+    }
+    setCollapsedReplies((prev) => new Set([...prev].filter((id) => id !== parentId)));
+    setExpandedMoreReplies((prev) => new Set([...prev, ...tiers]));
+  }, [byId, getDepth]);
 
   /** Author name of a comment whose replies were opened: collapses them. */
   const toggleDepthReplies = React.useCallback(
@@ -300,5 +333,6 @@ export const useCommentsReadOnly = ({
     handleCollapseReplies,
     handleUncollapseReplies,
     toggleDepthReplies,
+    revealReplies,
   };
 };

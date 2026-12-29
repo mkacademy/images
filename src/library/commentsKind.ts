@@ -14,6 +14,9 @@ export const nextCommentsKind = (kind: CommentsKind): CommentsKind => NEXT_KIND[
 export const showsOpen = (kind: CommentsKind): boolean => kind !== 'coauthor';
 export const showsCoauthor = (kind: CommentsKind): boolean => kind !== 'open';
 
+/** Write box: the section stopped showing open comments. */
+export const SHOW_OPEN_FIRST_NOTICE = 'Show open comments, or both, with the first icon of the comments heading first.';
+
 interface KindSection {
   kind?: CommentsKind;
   comments: CommentItem[];

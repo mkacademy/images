@@ -2,6 +2,7 @@ import React from 'react';
 import { Button, Modal } from 'react-bootstrap';
 import { buildCommentLink, buildCommentSearchLink, commentPayloadKind, type CommentLinkTarget } from '../../library/commentLink';
 import { payloadCountLabel, type CommentPayload } from '../../library/commentPayload';
+import { closeDialogOnly } from '../../library/dialogEscape';
 
 interface OpenContentDialogProps {
   target: CommentLinkTarget & { payload: CommentPayload };
@@ -17,7 +18,7 @@ const OpenContentDialog: React.FC<OpenContentDialogProps> = ({ target, onHide })
   const archive = buildCommentSearchLink('archive', target);
   const studio = buildCommentSearchLink('studio', target);
   return (
-    <Modal show onHide={onHide} centered aria-labelledby="open-content-title">
+    <Modal show onHide={onHide} onEscapeKeyDown={closeDialogOnly} centered aria-labelledby="open-content-title">
       <Modal.Header closeButton>
         <Modal.Title id="open-content-title">Open {payloadCountLabel(target.payload)}</Modal.Title>
       </Modal.Header>

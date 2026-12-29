@@ -151,6 +151,25 @@
   color: var(--text-secondary, #666);
 }
 
+/* Red alert under a comment (CommentAlert): a .replyBox in the alert colors, so both have the same size */
+.replyBox.replyAlert {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-color: #ffccbc;
+  background-color: #ffccbc;
+}
+
+.replyAlert .replySavingMessage {
+  color: #b71c1c;
+}
+
+.replyAlertIcon {
+  flex: 0 0 auto;
+  font-size: 1rem;
+  color: #f44336;
+}
+
 .replyTextarea {
   width: 100%;
   min-height: 4rem;
@@ -171,6 +190,24 @@
   display: flex;
   gap: 0.75rem;
   flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+}
+
+.deleteCommentButton {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  width: 2.5rem;
+  height: 2.5rem;
+  cursor: pointer;
+}
+
+.deleteCommentIcon {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
 }
 
 .saveButton {
@@ -498,4 +535,22 @@
   font-size: 14px;
   text-align: center;
   color: #7a7a7a;
+}
+
+/* New comment box: its caption follows right under it */
+.submitComment .commentTextarea {
+  margin-bottom: 0.75rem;
+}
+
+.commentFormCaption {
+  margin: 0 0 0.75rem;
+  font-size: 14px;
+  text-align: center;
+}
+
+/* Text of a comment or edit that was not saved, in its dialog */
+.failedCommentBody {
+  width: 100%;
+  resize: vertical;
+  font-size: 14px;
 }

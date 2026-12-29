@@ -6,11 +6,12 @@ import { commentsbodyPath, type CommentsBodyPath, type CommentbodyArgs } from '.
 import type { CommentItem, OpenCommentSide } from '../../types/comments';
 import { OPEN_COMMENTS_TAKE, toOpenAnswer, toOpenItems, type OpenCommentsAnswer } from '../../library/openComments';
 import type { CommentsFor } from '../slices/commentsSlice';
+import type { RootState } from '../types';
 
-async function postJson(url: string, body: unknown, group: string, signal?: AbortSignal): Promise<unknown> {
+async function postJson(url: string, body: unknown, group: string, signal?: AbortSignal, waitMs: number = timeout): Promise<unknown> {
   const controller = new AbortController();
   signal?.addEventListener('abort', () => controller.abort());
-  const timeoutId = setTimeout(() => controller.abort(), timeout);
+  const timeoutId = setTimeout(() => controller.abort(), waitMs);
   try {
     const response = await fetch(url, {
       method: 'POST',
@@ -23,6 +24,9 @@ async function postJson(url: string, body: unknown, group: string, signal?: Abor
       throw new Error(errorText || `Request failed (${response.status})`);
     }
     return await response.json();
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw new Error(`no answer in ${waitMs / 1000} s`);
+    throw error;
   } finally {
     clearTimeout(timeoutId);
   }
@@ -96,7 +100,7 @@ export const fetchCommentsBody = createAsyncThunk<CommentItem[], FetchCommentsBo
   },
 );
 
-/** Group of open comments; their routes take no token. */
+/** Group of open comments, which every session may use. */
 const OPEN_COMMENTS_GROUP = '3';
 
 export interface FetchOpenRepliesArg {
@@ -130,6 +134,75 @@ export const fetchOpenBodies = createAsyncThunk<CommentItem[], FetchOpenBodiesAr
   async ({ higher, lower }, { rejectWithValue, signal }) => {
     try {
       return toOpenItems(commentsOf(await postJson(commentsPath('/open/bodies'), { higher, lower }, OPEN_COMMENTS_GROUP, signal)));
+    } catch (error) {
+      return rejectWithValue(messageOf(error));
+    }
+  },
+);
+
+/** How long a new comment waits for its id, and an edit for its answer (as in studio). */
+const SAVE_TIMEOUT_MS = 15_000;
+const EDIT_TIMEOUT_MS = 300_000;
+
+export interface SavedOpenComment {
+  id: number;
+  side: OpenCommentSide;
+}
+
+/** A save or update, as the session user in the role picked at login. Gateway answers a refusal with 200 and the reason. */
+const postOpenWrite = async (route: 'save' | 'update', body: object, state: RootState, waitMs: number): Promise<SavedOpenComment> => {
+  const { curToken, fetchRole } = state.session;
+  const answer = (await postJson(
+    commentsPath(`/open/${route}`),
+    { ...body, curToken: curToken ?? null, mutateRole: fetchRole ?? null },
+    OPEN_COMMENTS_GROUP,
+    undefined,
+    waitMs,
+  )) as (Partial<SavedOpenComment> & { error?: string }) | null;
+  if (answer?.error || !answer?.id) throw new Error(answer?.error || 'the server did not answer with its id');
+  return answer as SavedOpenComment;
+};
+
+export interface SaveOpenCommentArg {
+  _for: CommentsFor;
+  commentsId: number;
+  /** Item id in the store until the save answers. */
+  tempId: string;
+  text: string;
+  /** Reply: the comment it answers, and that comment's own side. */
+  parent?: { id: number; side: OpenCommentSide };
+}
+
+export const saveOpenComment = createAsyncThunk<SavedOpenComment, SaveOpenCommentArg, { rejectValue: string }>(
+  'openComments/save',
+  async ({ commentsId, text, parent }, { rejectWithValue, getState }) => {
+    try {
+      const target = parent ? { parentId: parent.id, side: parent.side } : { pageId: commentsId };
+      return await postOpenWrite('save', { ...target, text }, getState() as RootState, SAVE_TIMEOUT_MS);
+    } catch (error) {
+      return rejectWithValue(messageOf(error));
+    }
+  },
+);
+
+export interface SaveOpenEditArg {
+  _for: CommentsFor;
+  commentsId: number;
+  /** Item id. */
+  id: string;
+  commentId: number;
+  side: OpenCommentSide;
+  /** The new text; `~` deletes the comment. */
+  body: string;
+  /** The text to go back to when the server refuses. */
+  previousBody: string;
+}
+
+export const saveOpenEdit = createAsyncThunk<SavedOpenComment, SaveOpenEditArg, { rejectValue: string }>(
+  'openComments/update',
+  async ({ commentId, side, body }, { rejectWithValue, getState }) => {
+    try {
+      return await postOpenWrite('update', { id: commentId, side, text: body }, getState() as RootState, EDIT_TIMEOUT_MS);
     } catch (error) {
       return rejectWithValue(messageOf(error));
     }

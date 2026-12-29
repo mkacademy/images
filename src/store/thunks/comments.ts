@@ -25,13 +25,24 @@ import {
 } from '../../library/commentsReadMode';
 import { commentBodyPathFor, type CommentsBodyPath } from '../../library/comments-api-body';
 import { commentsKindOf, missingKind, showsCoauthor, showsOpen, type CommentsKind } from '../../library/commentsKind';
-import { OPEN_BODIES_BATCH, OPEN_COMMENTS_TAKE } from '../../library/openComments';
-import { clearContentComments, countCommentsBodyFetch, receiveOpenComments, setCommentsKind, type CommentsFor } from '../slices/commentsSlice';
+import { OPEN_BODIES_BATCH, OPEN_COMMENTS_TAKE, openCommentId } from '../../library/openComments';
+import { incrementID } from '../../utils';
+import {
+  addOpenComment,
+  clearContentComments,
+  countCommentsBodyFetch,
+  receiveOpenComments,
+  setCommentsKind,
+  updateOpenComment,
+  type CommentsFor,
+} from '../slices/commentsSlice';
 import {
   fetchCommentsBody,
   fetchCommentsTree,
   fetchOpenBodies,
   fetchOpenReplies,
+  saveOpenComment,
+  saveOpenEdit,
   type CommentsBodyFetchSource,
   type FetchCommentsTreeArg,
 } from './commentsRequests';
@@ -103,7 +114,8 @@ const fetchBodies = (
       || userId < 1) continue;
     queue.set(String(id), { path: commentBodyPathFor(userRole, contentType), userId, commentId });
   }
-  const openIds = open.map((c) => c.id);
+  // One still being saved has no id on the server yet.
+  const openIds = open.filter((c) => Number(c.commentId) > 0).map((c) => c.id);
   if (queue.size === 0 && openIds.length === 0) return 0;
 
   const readMode = effectiveCommentsReadMode(getState(), _for, commentsId);
@@ -317,4 +329,34 @@ export const rescanSkeletons = (_for: CommentsFor, commentsId: number): AppThunk
     return dispatch(fetchBodies(
       _for, commentsId, showsCoauthor(kind) ? sectionComments(getState(), _for, commentsId).filter((c) => !hasBody(c)) : [], 'rescan',
       undefined, showsOpen(kind) ? openSkeletons(getState(), _for, commentsId) : []));
+  };
+
+/** Saves a new open comment on the page, or in reply to the open comment `parentId`. It shows at once. */
+export const writeOpenComment = (_for: CommentsFor, commentsId: number, text: string, parentId?: string): AppThunk<void> =>
+  (dispatch, getState) => {
+    const state = getState();
+    const { userid, username, fetchRole } = state.session;
+    const body = text.trim();
+    const parent = parentId ? openCommentsOf(state, _for, commentsId).find((c) => c.id === parentId) : undefined;
+    if (!body || userid === undefined || (parentId && !(parent?.side && Number(parent.commentId) > 0))) return;
+    const tempId = incrementID();
+    dispatch(addOpenComment({ _for, commentsId, tempId, parentId, body, userId: userid, authorName: username ?? 'Unknown', role: fetchRole }));
+    void dispatch(saveOpenComment({
+      _for,
+      commentsId,
+      tempId: openCommentId(tempId),
+      text: body,
+      ...(parent?.side ? { parent: { id: Number(parent.commentId), side: parent.side } } : {}),
+    }));
+  };
+
+/** Saves an open comment's new text; `~` deletes it. A retry passes the text from before the first try. */
+export const editOpenComment = (_for: CommentsFor, commentsId: number, id: string, text: string, previousBody?: string): AppThunk<void> =>
+  (dispatch, getState) => {
+    const target = openCommentsOf(getState(), _for, commentsId).find((c) => c.id === id);
+    const body = text.trim();
+    if (!body || !target?.side || !(Number(target.commentId) > 0)) return;
+    const { side, commentId, body: current } = target;
+    dispatch(updateOpenComment({ _for, commentsId, id, body }));
+    void dispatch(saveOpenEdit({ _for, commentsId, id, commentId: Number(commentId), side, body, previousBody: previousBody ?? current }));
   };

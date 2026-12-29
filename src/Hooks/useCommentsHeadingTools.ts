@@ -19,13 +19,12 @@ const AUTHOR_TYPES: CommentAuthorType[] = ['b', 'm', 'u'];
 const NO_SKELETONS_NOTICE =
   "No skeleton comments to fetch in this section. To refetch the selected comments' bodies, select them and use the refresh bubble with text lines.";
 const NO_LOADED_REPLIES_NOTICE = 'The selected comments have no loaded replies';
-const NOTICE_MS = 6000;
 
 /**
  * Comments heading tools scoped to one section: the read mode icon, the two body refreshes and
  * select all / unselect all by author route (one route acts at once, several open CommentsRoutesDialog).
  */
-export const useCommentsHeadingTools = (_for: CommentsFor, commentsId: number, comments: CommentItem[]) => {
+export const useCommentsHeadingTools = (_for: CommentsFor, commentsId: number, comments: CommentItem[], showNotice: (notice: string) => void) => {
   const dispatch = useDispatch<AppDispatch>();
   const readMode = useSelector((state: RootState) => effectiveCommentsReadMode(state, _for, commentsId));
   const isBodyFetchingAuto = useSelector((state: RootState) =>
@@ -33,13 +32,6 @@ export const useCommentsHeadingTools = (_for: CommentsFor, commentsId: number, c
   const isBodyFetchingSelected = useSelector((state: RootState) =>
     (state.comments[_for]?.[commentsId]?.bodyFetching?.selected ?? 0) > 0);
   const [routesDialog, setRoutesDialog] = React.useState<CommentsRoutesDialogState | null>(null);
-  const [notice, setNotice] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    if (!notice) return undefined;
-    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
-    return () => clearTimeout(timer);
-  }, [notice]);
 
   const applyRoutes = (mode: CommentsRoutesMode, routes: CommentAuthorType[]) => {
     const selected = mode === 'select';
@@ -66,13 +58,12 @@ export const useCommentsHeadingTools = (_for: CommentsFor, commentsId: number, c
     handleCycleReadMode: () => dispatch(cycleCommentsReadMode({ _for, commentsId, current: readMode })),
     handleRefreshBodies: () => dispatch(refreshSelectedBodies(_for, commentsId)),
     handleRescanSkeletons: () => {
-      if (dispatch(rescanSkeletons(_for, commentsId)) === 0) setNotice(NO_SKELETONS_NOTICE);
+      if (dispatch(rescanSkeletons(_for, commentsId)) === 0) showNotice(NO_SKELETONS_NOTICE);
     },
     isBodyFetchingAuto,
     isBodyFetchingSelected,
-    notice,
     /** Collapse / uncollapse replies, when no selected comment has replies in the store. */
-    showNoRepliesNotice: () => setNotice(NO_LOADED_REPLIES_NOTICE),
+    showNoRepliesNotice: () => showNotice(NO_LOADED_REPLIES_NOTICE),
     routesDialog,
     closeRoutesDialog: () => setRoutesDialog(null),
     applyRoutes,

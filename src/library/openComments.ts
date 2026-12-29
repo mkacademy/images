@@ -1,21 +1,30 @@
 /**
- * Open comments: plain text under group 3, readable by anyone at once (studio/docs/OPEN_COMMENTS.md).
- * Read-only here. A section keeps
+ * Open comments: plain text under group 3, readable by anyone at once (studio/docs/OPEN_COMMENTS.md). A section keeps
  * them in `open`, apart from its coauthor comments: the two kinds can share an id number, and no coauthorship
  * tool may pick these up.
  */
-import type { CommentItem } from '../types/comments';
+import type { CommentItem, OpenCommentSide } from '../types/comments';
 import { mutateRoleToCommentAuthor } from '../types/comments';
+import { isDeletedCommentBody } from './commentsVisibility';
+import { tryInferZipPayloadCommentType } from './EncodingVerifierUtils';
 
 /** Comments one read asks for: a read that brings them all back may have more after it. */
 export const OPEN_COMMENTS_TAKE = 1000;
 /** Bodies one request asks for. */
 export const OPEN_BODIES_BATCH = 100;
+/** Longest text warehouse takes. */
+export const OPEN_COMMENT_MAX_LENGTH = 10_000;
+
 const ID_PREFIX = 'open:';
 
+export const openCommentId = (commentId: number): string => `${ID_PREFIX}${commentId}`;
 export const isOpenCommentId = (id: string | null | undefined): boolean => String(id ?? '').startsWith(ID_PREFIX);
 export const isOpenComment = (comment: Pick<CommentItem, 'id'> | null | undefined): boolean =>
   isOpenCommentId(comment?.id);
+
+/** Side of the replies to a comment of side `side`; comments on the page itself are `higher`. */
+export const replySide = (side: OpenCommentSide | undefined): OpenCommentSide =>
+  side === 'higher' ? 'lower' : 'higher';
 
 /** The comments of one read of a page or of a comment's replies, as gateway answers. */
 export interface OpenCommentsAnswer {
@@ -109,9 +118,12 @@ interface SessionIdentity {
   mutateRole?: string | null;
 }
 
-/** Written by the session user in the active role. */
+/** Written by the session user in the active role: the one who can edit it. */
 export const ownsOpenComment = (comment: CommentItem, { authenticated, userid, mutateRole }: SessionIdentity): boolean =>
   !!authenticated && comment.userId === userid && comment.userRole === mutateRoleToCommentAuthor(mutateRole ?? null);
+
+/** Admins can delete anyone's open comment, not edit it. */
+export const canDeleteAnyOpenComment = (mutateRole: string | null | undefined): boolean => mutateRole === 'ROLE_ADMIN';
 
 /** "Only mine": the session user's comments and the ones above them. */
 export const ownOpenCommentsWithParents = (comments: CommentItem[], session: SessionIdentity): CommentItem[] => {
@@ -123,4 +135,23 @@ export const ownOpenCommentsWithParents = (comments: CommentItem[], session: Ses
     }
   });
   return comments.filter((c) => kept.has(c.id));
+};
+
+/** Why a text can't be saved as an open comment, or null. A blank one is the caller's to ignore. */
+export const openCommentTextError = (text: string): string | null => {
+  const trimmed = text.trim();
+  if (/^data:/i.test(trimmed) || tryInferZipPayloadCommentType(trimmed)) {
+    return 'Comments that non coauthors can reply to are plain text only: remove the copied content first.';
+  }
+  if (trimmed.length > OPEN_COMMENT_MAX_LENGTH) {
+    return `This comment is too long: ${trimmed.length} characters, the most is ${OPEN_COMMENT_MAX_LENGTH}.`;
+  }
+  return null;
+};
+
+/** Why an open comment takes no replies, or undefined. */
+export const openReplyBlockedMessage = (body: string | undefined): string | undefined => {
+  if (isDeletedCommentBody(body)) return 'This comment was deleted, so it takes no replies.';
+  if (!body) return 'The text of this comment has not loaded yet. Rescan the section, then reply.';
+  return undefined;
 };

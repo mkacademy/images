@@ -9,9 +9,14 @@ import { commentPayloadKind, hasCommentLink } from '../../library/commentLink';
 import { isValidDataUrl } from '../../library/imageUtils';
 import { placeholder } from '../../utils';
 import { statusColor } from '../../library/statusColor';
-import { isOpenComment } from '../../library/openComments';
+import { canDeleteAnyOpenComment, isOpenComment, openReplyBlockedMessage, ownsOpenComment } from '../../library/openComments';
+import type { RootState } from '../../store/types';
+import type { OpenCommentBoxState } from '../../Hooks/useOpenCommentWrites';
 import * as styles from '../../styles/comments.module.css';
 import LinkifiedText from '../LinkifiedText';
+import CommentAlert from './CommentAlert';
+import LoginAlert from './LoginAlert';
+import { OpenEditBox, OpenReplyBox } from './OpenCommentBox';
 import OpenContentDialog from './OpenContentDialog';
 
 const getAvatarForComment = (type: CommentAuthorType): string => avatars[type];
@@ -44,6 +49,15 @@ export interface CommentRowProps {
   onShowMoreReplies: (comment: CommentItem) => void;
   onShowCollapsedReplies: (id: string) => void;
   onToggleDepthReplies: (id: string) => void;
+  /** Open comments only from here on: the box open under this one. */
+  boxMode: OpenCommentBoxState['mode'] | null;
+  textareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  onToggleReply: (id: string) => void;
+  onToggleEdit: (id: string) => void;
+  onCloseBox: () => void;
+  onReplySubmit: () => void;
+  onEditSave: () => void;
+  onEditDelete: () => void;
 }
 
 /** Subscribes to the store for this comment only, so toggling hasMoreReplies (or any comment field) only re-renders this row. */
@@ -60,6 +74,14 @@ const CommentRow = React.memo(function CommentRow({
   onShowMoreReplies,
   onShowCollapsedReplies,
   onToggleDepthReplies,
+  boxMode,
+  textareaRef,
+  onToggleReply,
+  onToggleEdit,
+  onCloseBox,
+  onReplySubmit,
+  onEditSave,
+  onEditDelete,
 }: CommentRowProps) {
   const selector = React.useMemo(
     () => selectCommentById(_for, commentsId, commentId),
@@ -73,8 +95,16 @@ const CommentRow = React.memo(function CommentRow({
     () => (comment && !isOpenComment(comment) ? commentPayload(comment) : null),
     [comment?.id, comment?.body, comment?.contentType, comment?.imageurl]
   );
+  const authenticated = useSelector((state: RootState) => state.session.authenticated);
+  const isOwnOpen = useSelector((state: RootState) => !!comment && isOpenComment(comment)
+    && ownsOpenComment(comment, { ...state.session, mutateRole: state.session.fetchRole }));
+  const canDeleteAny = useSelector((state: RootState) => canDeleteAnyOpenComment(state.session.fetchRole));
   if (!comment) return null;
 
+  /** Open comments take replies and edits here; coauthor ones only in studio. */
+  const isOpen = isOpenComment(comment);
+  const isSaving = !((comment.commentId ?? 0) > 0);
+  const replyBlocked = openReplyBlockedMessage(comment.body);
   const isReply = depth > 0;
   // Replies in the store, but hidden: "show collapsed replies" (no fetch).
   const hasCollapsedReplies = runLength > 0 && !isExpanded;
@@ -107,7 +137,7 @@ const CommentRow = React.memo(function CommentRow({
   ) : payloadSentence(payload));
   return (
     <li
-      className={`${styles['commentItem']} ${isReply ? styles['replied'] : ''}`}
+      className={`${styles['commentItem']} ${isReply ? styles['replied'] : ''} ${boxMode === 'reply' ? styles['commentItemActive'] : ''}`}
       style={
         { ['--depth' as string]: depth } as React.CSSProperties
       }
@@ -139,7 +169,23 @@ const CommentRow = React.memo(function CommentRow({
             style={comment.hasMoreReplies ? { backgroundColor: statusColor(comment.status) } : undefined}
           />
         </div>
-        <div className={styles['rightContent']}>
+        <div
+          className={styles['rightContent']}
+          {...(isOpen && {
+            role: 'button' as const,
+            tabIndex: 0,
+            'aria-expanded': boxMode === 'reply',
+            // Deleted (`~`) comments take no replies: no Reply affordance.
+            'aria-label': isDeletedCommentBody(comment.body) ? undefined : `Reply to ${comment.authorName}`,
+            onClick: () => { if (boxMode !== 'edit') onToggleReply(commentId); },
+            onKeyDown: (e: React.KeyboardEvent) => {
+              // A link in the text keeps its own Enter.
+              if (boxMode === 'edit' || e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+              e.preventDefault();
+              onToggleReply(commentId);
+            },
+          })}
+        >
           <h4
             {...(isExpanded && {
               role: 'button' as const,
@@ -166,7 +212,26 @@ const CommentRow = React.memo(function CommentRow({
             >
               {comment.authorName}
             </span>
-            <span className={styles['date']}>{comment.date}</span>
+            <span
+              className={styles['date']}
+              {...(isOpen && {
+                role: 'button' as const,
+                tabIndex: 0,
+                'aria-label': `Edit comment from ${comment.date}`,
+                onClick: (e: React.MouseEvent) => {
+                  e.stopPropagation();
+                  onToggleEdit(commentId);
+                },
+                onKeyDown: (e: React.KeyboardEvent) => {
+                  if (e.key !== 'Enter' && e.key !== ' ') return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onToggleEdit(commentId);
+                },
+              })}
+            >
+              {comment.date}
+            </span>
           </h4>
           <p
             className={styles['commentBody']}
@@ -216,6 +281,33 @@ const CommentRow = React.memo(function CommentRow({
           }}
         />
       )}
+      {isOpen && boxMode === 'reply' && (replyBlocked ? (
+        <CommentAlert>{replyBlocked}</CommentAlert>
+      ) : !authenticated ? (
+        <LoginAlert to="to submit a reply." />
+      ) : (
+        <div className={styles['replyBox']}>
+          {isSaving ? (
+            <p className={styles['replySavingMessage']}>Saving comment... please wait</p>
+          ) : (
+            <OpenReplyBox textareaRef={textareaRef} onCancel={onCloseBox} onSubmit={onReplySubmit} />
+          )}
+        </div>
+      ))}
+      {isOpen && boxMode === 'edit' && (!authenticated ? (
+        <LoginAlert to="to edit your comment." />
+      ) : (
+        <OpenEditBox
+          body={comment.body}
+          isOwn={isOwnOpen}
+          canDelete={canDeleteAny}
+          isSaving={isSaving}
+          textareaRef={textareaRef}
+          onCancel={onCloseBox}
+          onSave={onEditSave}
+          onDelete={onEditDelete}
+        />
+      ))}
       {(isLoadingReplies || canFetchReplies) && (
         <div style={{ marginLeft: 130 }}>
           <button

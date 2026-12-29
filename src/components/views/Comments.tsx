@@ -3,13 +3,19 @@ import { Col, Row } from 'react-bootstrap';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store/types';
 import type { CommentsFor } from '../../store/slices/commentsSlice';
-import type { CommentsKind } from '../../library/commentsKind';
+import { SHOW_OPEN_FIRST_NOTICE, showsOpen, type CommentsKind } from '../../library/commentsKind';
 import type { CommentsReadMode } from '../../library/commentsReadMode';
 import CommentRow from './CommentRow';
 import * as styles from '../../styles/comments.module.css';
 import { useCommentsReadOnly } from '../../Hooks/useCommentsReadOnly';
 import { useCommentsHeadingTools } from '../../Hooks/useCommentsHeadingTools';
+import { useCommentsNotice } from '../../Hooks/useCommentsNotice';
+import { useOpenCommentWrites } from '../../Hooks/useOpenCommentWrites';
 import CommentsRoutesDialog from './CommentsRoutesDialog';
+import DeleteCommentDialog from './DeleteCommentDialog';
+import FailedCommentDialog from './FailedCommentDialog';
+import FailedEditDialog from './FailedEditDialog';
+import OpenCommentForm from './OpenCommentForm';
 
 const selectAllIcon = new URL('../../Images/selectall.png', import.meta.url).href;
 const unselectAllIcon = new URL('../../Images/unselectall_blue.png', import.meta.url).href;
@@ -117,6 +123,24 @@ const Comments: React.FC<CommentsProps> = ({
   headingYourComment = defaultHeadingYourComment,
   _for,
 }) => {
+  const { notice, showNotice } = useCommentsNotice();
+  const {
+    box,
+    typingId,
+    textareaRef,
+    closeBox,
+    onToggleReply,
+    onToggleEdit,
+    submitReply,
+    submitEdit,
+    askDelete,
+    cancelDelete,
+    confirmDelete,
+    isConfirmingDelete,
+    isWriting,
+    setIsWriting,
+    submitComment,
+  } = useOpenCommentWrites({ _for, commentsId, showNotice });
   const {
     isOpen,
     countLabel,
@@ -142,10 +166,13 @@ const Comments: React.FC<CommentsProps> = ({
     handleCollapseReplies,
     handleUncollapseReplies,
     toggleDepthReplies,
+    revealReplies,
   } = useCommentsReadOnly({
     commentsId,
     headingCommentCount,
     _for,
+    typingId,
+    showNotice,
   });
   const allComments = React.useMemo(() => [...comments, ...openComments], [comments, openComments]);
   const {
@@ -160,15 +187,28 @@ const Comments: React.FC<CommentsProps> = ({
     applyRoutes,
     handleSelectAll,
     handleUnselectAll,
-    notice,
     showNoRepliesNotice,
-  } = useCommentsHeadingTools(_for, commentsId, allComments);
+  } = useCommentsHeadingTools(_for, commentsId, allComments, showNotice);
   /** A heading icon shows loading.gif: the read mode stays as it is until it is done. */
   const isHeadingLoading = isBodyFetchingAuto || isBodyFetchingSelected;
   /** Selected (hasMoreReplies) comments of this section: refresh and unselect all show while any exist. */
   const hasSelectedComments = allComments.some((comment) => comment.hasMoreReplies);
   /** Signed out: no read mode icon (every read is anonymous). */
   const authenticated = useSelector((state: RootState) => state.session.authenticated);
+  const onReplySubmit = React.useCallback(() => {
+    const parentId = submitReply();
+    if (parentId) revealReplies(parentId);
+  }, [submitReply, revealReplies]);
+  const handleSubmitComment = (text: string) => {
+    // It would not show: the text stays until open comments do.
+    if (!showsOpen(kind)) showNotice(SHOW_OPEN_FIRST_NOTICE);
+    else if (submitComment(text)) setIsWriting(false);
+  };
+  /** A box far down the list can ask for a notice: the line comes into view. */
+  const noticeRef = React.useRef<HTMLParagraphElement>(null);
+  React.useEffect(() => {
+    if (notice) noticeRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [notice]);
 
   return (
     <div className={styles['root']}>
@@ -254,7 +294,7 @@ const Comments: React.FC<CommentsProps> = ({
                 )}
               </h2>
             </div>
-            {(notice ?? loadError) && <p role="status" className={styles['headingNotice']}>{notice ?? loadError}</p>}
+            {(notice ?? loadError) && <p ref={noticeRef} role="status" className={styles['headingNotice']}>{notice?.text ?? loadError}</p>}
             {isOpen && (
               <div className={styles['content']}>
                 <ul className={styles['commentsList']}>
@@ -279,6 +319,14 @@ const Comments: React.FC<CommentsProps> = ({
                         onShowMoreReplies={onShowMoreReplies}
                         onShowCollapsedReplies={onShowCollapsedReplies}
                         onToggleDepthReplies={toggleDepthReplies}
+                        boxMode={box?.id === commentIdStr ? box.mode : null}
+                        textareaRef={textareaRef}
+                        onToggleReply={onToggleReply}
+                        onToggleEdit={onToggleEdit}
+                        onCloseBox={closeBox}
+                        onReplySubmit={onReplySubmit}
+                        onEditSave={submitEdit}
+                        onEditDelete={askDelete}
                       />
                     );
                   })}
@@ -311,9 +359,22 @@ const Comments: React.FC<CommentsProps> = ({
                 </h2>
               </div>
             )}
+            {/* Open comments only, so not while only coauthor ones show; a box already open stays with its text. */}
+            {isOpen && authenticated && (isWriting ? (
+              <OpenCommentForm onCancel={() => setIsWriting(false)} onSubmit={handleSubmitComment} />
+            ) : showsOpen(kind) && (
+              <div className={styles['commentFormSubmitRow']}>
+                <button type="button" className={styles['mainButton']} onClick={() => setIsWriting(true)}>
+                  write a comment
+                </button>
+              </div>
+            ))}
           </div>
         </Col>
       </Row>
+      <DeleteCommentDialog show={isConfirmingDelete} onHide={cancelDelete} onConfirm={confirmDelete} />
+      <FailedCommentDialog _for={_for} commentsId={commentsId} />
+      <FailedEditDialog _for={_for} commentsId={commentsId} />
       <CommentsRoutesDialog state={routesDialog} onHide={closeRoutesDialog} onConfirm={applyRoutes} />
     </div>
   );
