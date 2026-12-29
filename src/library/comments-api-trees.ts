@@ -62,14 +62,16 @@ export interface CommentsTreeSessionFields {
   mutateRole: string | null;
 }
 
-/** One page of a content's open comments, read with its root tree. */
+/** One page of a content's open comments. */
 export interface OpenPageQuery {
   pageId: number;
   skip: number;
   take: number;
 }
 
-/** Body of a comments-tree request: the session fields plus every resolver's ContentQuery (and `open`, see OpenPageQuery). */
+/**
+ * Body of a comments-tree request: the session fields plus every resolver's ContentQuery. A section read adds
+ * `kind` (CommentsKind: which comments to read) and, unless that is `coauthor`, `open` (OpenPageQuery). */
 export type CommentsTreePayload = CommentsTreeSessionFields & {
   [resolver: string]: CommentContentQuery | OpenPageQuery | number | string | null | undefined;
 };

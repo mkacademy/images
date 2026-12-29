@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Comments shown: coauthor ones only. A bubble with two people. -->
+  <g fill="none" stroke="#1f6fd6" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10 8h44a5 5 0 0 1 5 5v30a5 5 0 0 1-5 5H30L18 58V48h-8a5 5 0 0 1-5-5V13a5 5 0 0 1 5-5z"/>
+    <circle cx="23" cy="21" r="4.6"/>
+    <path d="M14 40c0-6 4-9.5 9-9.5s9 3.5 9 9.5"/>
+    <circle cx="42" cy="21" r="4.6"/>
+    <path d="M37.5 31.6c1.3-.7 2.8-1.1 4.5-1.1 5 0 9 3.5 9 9.5"/>
+  </g>
+</svg>

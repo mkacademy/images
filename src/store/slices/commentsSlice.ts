@@ -7,11 +7,16 @@ import { isOpenCommentId, mergeOpenRead, type OpenCommentsEntry, type OpenCommen
 import type { OpenPageQuery } from '../../library/comments-api-trees';
 import { placeByTitle } from '../../library/commentParentType';
 import { applyMoreReplies } from '../../library/commentsDisplay';
+import { applyCommentsKind, commentsKindOf, type CommentsKind } from '../../library/commentsKind';
 import { nextCommentsReadMode, readParentOf, type CommentsReadMode } from '../../library/commentsReadMode';
 
 export type CommentsFor = 'course' | 'quiz' | 'tutorial';
 
 export interface CommentsEntry {
+  /** Which comments are shown and read (heading's first icon). Unset: open ones. */
+  kind?: CommentsKind;
+  /** A read of the section's comments is in flight: the kind icon waits for it. */
+  reading?: boolean;
   isOpen: boolean | undefined;
   showSubmitHeading: boolean;
   comments: CommentItem[];
@@ -123,6 +128,12 @@ const commentsSlice = createSlice({
       const entry = (state[_for][commentsId] ??= newEntry(false));
       entry.readMode = nextCommentsReadMode(current);
     },
+    /** Heading's first icon: the comments shown from now on (switchCommentsKind reads the ones not read yet). */
+    setCommentsKind(state, action: PayloadAction<CommentsSection & { kind: CommentsKind }>) {
+      const { _for, commentsId, kind } = action.payload;
+      const entry = state[_for][commentsId];
+      if (entry) applyCommentsKind(entry, kind);
+    },
     /** Heading loaders: a queue of body fetches started (1) or ended (-1), see bodyFetching. */
     countCommentsBodyFetch(
       state,
@@ -147,17 +158,25 @@ const commentsSlice = createSlice({
       entry.showSubmitHeading = false;
       entry.comments = [];
       delete entry.open;
+      delete entry.kind;
+      delete entry.reading;
       delete entry.readKeys;
     },
   },
   extraReducers: (builder) => {
     builder.addCase(signedOut, () => initialState);
+    builder.addCase(fetchCommentsTree.pending, (state, action) => {
+      const { _for, commentsId, payload } = action.meta.arg;
+      const entry = state[_for][commentsId];
+      if (entry && payload.kind) entry.reading = true;
+    });
     builder.addCase(fetchCommentsTree.fulfilled, (state, action) => {
       const { _for, commentsId, userId, readKey } = action.meta.arg;
       const entry = state[_for][commentsId];
       // Signed out or cleared meanwhile.
       if (!entry || entry.isOpen === undefined) return;
       const { comments, open, error } = action.payload;
+      if (action.meta.arg.payload.kind) delete entry.reading;
       if (open) mergeOpenRead((entry.open ??= { comments: [], skip: 0 }), { ...open, skip: (action.meta.arg.payload.open as OpenPageQuery).skip });
       entry.parentIDs = [...new Set([...entry.parentIDs, ...extractParentIds(comments)])];
       entry.showSubmitHeading = entry.isOpen;
@@ -183,9 +202,11 @@ const commentsSlice = createSlice({
     });
     // Failed: "show more comments" comes back, so it can be retried.
     builder.addCase(fetchCommentsTree.rejected, (state, action) => {
-      const { _for, commentsId } = action.meta.arg;
+      const { _for, commentsId, payload } = action.meta.arg;
       const entry = state[_for][commentsId];
-      if (entry) entry.showSubmitHeading = !!entry.isOpen;
+      if (!entry) return;
+      entry.showSubmitHeading = !!entry.isOpen;
+      if (payload.kind) delete entry.reading;
     });
     builder.addCase(fetchOpenBodies.fulfilled, (state, action) => {
       const { _for, commentsId } = action.meta.arg;
@@ -219,6 +240,7 @@ export const {
   setCommentsSelected,
   receiveOpenComments,
   cycleCommentsReadMode,
+  setCommentsKind,
   countCommentsBodyFetch,
   clearContentComments,
 } = commentsSlice.actions;
@@ -234,6 +256,14 @@ export const selectOpenCommentsFor =
   (_for: CommentsFor, commentsId: number) =>
     (state: RootState): CommentItem[] =>
       state.comments[_for]?.[commentsId]?.open?.comments ?? EMPTY_COMMENTS;
+
+export const selectCommentsKind =
+  (_for: CommentsFor, commentsId: number) =>
+    (state: RootState): CommentsKind => commentsKindOf(state.comments[_for]?.[commentsId]);
+
+export const selectIsCommentsReading =
+  (_for: CommentsFor, commentsId: number) =>
+    (state: RootState): boolean => !!state.comments[_for]?.[commentsId]?.reading;
 
 export const selectIsCommentsOpen =
   (_for: CommentsFor, commentsId: number) =>

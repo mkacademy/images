@@ -55,6 +55,8 @@ export interface OpenCommentsEntry {
   comments: CommentItem[];
   /** How many comments of the page the next read skips: up by 1000 after each full read. */
   skip: number;
+  /** The page was read, without an error (missingKind). */
+  isRead?: boolean;
 }
 
 /** One read of the page, or of the replies to `parentId` (item id). */
@@ -91,6 +93,7 @@ export const mergeOpenRead = (
     }
   });
   const isFull = rootCount >= OPEN_COMMENTS_TAKE;
+  if (!error && !parentId) open.isRead = true;
   if (!error && !parentId && isFull && open.skip === skip) open.skip = skip + OPEN_COMMENTS_TAKE;
   const parent = parentId ? known.get(parentId) : undefined;
   if (!error && parent) {

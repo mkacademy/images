@@ -8,11 +8,14 @@ import {
   selectCommentsFor,
   selectOpenCommentsFor,
   selectIsCommentsOpen,
+  selectCommentsKind,
+  selectIsCommentsReading,
   selectShouldShowSubmitHeading,
   type CommentsFor,
 } from '../store/slices/commentsSlice';
-import { clearComments, fetchCommentReplies, fetchOpenCommentReplies, fetchRootComments } from '../store/thunks/comments';
+import { clearComments, fetchCommentReplies, fetchOpenCommentReplies, fetchRootComments, switchCommentsKind } from '../store/thunks/comments';
 import type { CommentItem } from '../types/comments';
+import { nextCommentsKind, showsCoauthor, showsOpen } from '../library/commentsKind';
 import {
   getCommentDepth,
   buildDisplayItems as buildDisplayItemsUtil,
@@ -26,6 +29,8 @@ export interface UseCommentsReadOnlyParams {
   headingCommentCount?: string;
   _for: CommentsFor;
 }
+
+const NO_COMMENTS: CommentItem[] = [];
 
 const defaultHeadingCommentCount = (count: number) => `${count} comments`;
 
@@ -46,7 +51,11 @@ export const useCommentsReadOnly = ({
     () => selectCommentsFor(_for, commentsId),
     [_for, commentsId]
   );
-  const comments = useSelector(commentsSelector, shallowEqual);
+  const loadedComments = useSelector(commentsSelector, shallowEqual);
+  /** Which comments the section shows (heading's first icon). */
+  const kind = useSelector(useMemo(() => selectCommentsKind(_for, commentsId), [_for, commentsId]));
+  const isReading = useSelector(useMemo(() => selectIsCommentsReading(_for, commentsId), [_for, commentsId]));
+  const comments = showsCoauthor(kind) ? loadedComments : NO_COMMENTS;
   const openSelector = useMemo(
     () => selectOpenCommentsFor(_for, commentsId),
     [_for, commentsId]
@@ -59,10 +68,10 @@ export const useCommentsReadOnly = ({
     isPrivateCommentsRead(effectiveCommentsReadMode(state, _for, commentsId)));
   /** Comments non coauthors can reply to, shown after the coauthor ones; "only mine" keeps yours and the ones above them. */
   const openComments = useMemo(
-    () => (isMineOnly
+    () => (!showsOpen(kind) ? NO_COMMENTS : isMineOnly
       ? ownOpenCommentsWithParents(loadedOpenComments, { authenticated, userid, mutateRole })
       : loadedOpenComments),
-    [loadedOpenComments, isMineOnly, authenticated, userid, mutateRole]
+    [kind, loadedOpenComments, isMineOnly, authenticated, userid, mutateRole]
   );
   /** Both kinds, for what works on either (their ids never clash). */
   const allComments = useMemo(() => [...comments, ...openComments], [comments, openComments]);
@@ -112,6 +121,12 @@ export const useCommentsReadOnly = ({
     dispatch(toggleCommentsOpen({ _for, commentsId }));
     if (isOpen === undefined) readRootComments();
   }, [_for, commentsId, isOpen, dispatch, readRootComments]);
+
+  /** Heading's first icon. */
+  const handleCycleKind = React.useCallback(() => {
+    setLoadError(null);
+    void dispatch(switchCommentsKind(_for, commentsId, nextCommentsKind(kind))).then((error) => setLoadError(error ?? null));
+  }, [dispatch, _for, commentsId, kind]);
 
   const handleToggleSubmitHeading = React.useCallback(() => {
     // When the user clicks to hide the submit heading, the store may quickly
@@ -268,6 +283,11 @@ export const useCommentsReadOnly = ({
     loadError,
     comments,
     openComments,
+    /** Loaded, shown or not: what × clears. */
+    loadedCount: loadedComments.length + loadedOpenComments.length,
+    kind,
+    isReading,
+    handleCycleKind,
     displayItems,
     expandedMoreReplies,
     handleToggleComments,

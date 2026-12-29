@@ -49,7 +49,7 @@ export interface FetchCommentsTreeArg {
   readKey?: string;
 }
 
-/** One comments tree, and with a root tree a page of the open comments. */
+/** The coauthor comments of one read, and a section read's page of open comments when it asked for them (`payload.kind`). */
 export interface CommentsTreeAnswer {
   comments: CommentItem[];
   open?: OpenCommentsAnswer;

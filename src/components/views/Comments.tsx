@@ -3,6 +3,7 @@ import { Col, Row } from 'react-bootstrap';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store/types';
 import type { CommentsFor } from '../../store/slices/commentsSlice';
+import type { CommentsKind } from '../../library/commentsKind';
 import type { CommentsReadMode } from '../../library/commentsReadMode';
 import CommentRow from './CommentRow';
 import * as styles from '../../styles/comments.module.css';
@@ -30,6 +31,23 @@ const readModeIcons: Record<CommentsReadMode, { icon: string; label: string }> =
 };
 /** Read mode icon while a heading icon shows loading.gif. */
 const READ_MODE_FROZEN_LABEL = 'Comments are still loading: wait to change how they are read';
+/** Which comments the section shows and reads (the click goes to the next kind). */
+const kindIcons: Record<CommentsKind, { icon: string; label: string }> = {
+  open: {
+    icon: new URL('../../Images/commentsKindOpen.svg', import.meta.url).href,
+    label: 'Showing open comments: anyone signed in can reply. Click to show coauthor comments',
+  },
+  coauthor: {
+    icon: new URL('../../Images/commentsKindCoauthor.svg', import.meta.url).href,
+    label: 'Showing coauthor comments: only coauthors can reply. Click to show coauthor and open comments',
+  },
+  both: {
+    icon: new URL('../../Images/commentsKindBoth.svg', import.meta.url).href,
+    label: 'Showing coauthor and open comments. Click to show open comments',
+  },
+};
+/** Kind icon while the section is being read. */
+const KIND_FROZEN_LABEL = 'Comments are still loading: wait to change which ones are shown';
 const bodyRefreshIcon = new URL('../../Images/commentsBodyRefresh.svg', import.meta.url).href;
 const skeletonRescanIcon = new URL('../../Images/commentsSkeletonRescan.svg', import.meta.url).href;
 const loadingIcon = new URL('../../Images/loading.gif', import.meta.url).href;
@@ -109,6 +127,10 @@ const Comments: React.FC<CommentsProps> = ({
     handleClearComments,
     comments,
     openComments,
+    loadedCount,
+    kind,
+    isReading,
+    handleCycleKind,
     loadError,
     shouldShowSubmitHeading,
     handleToggleSubmitHeading,
@@ -172,6 +194,15 @@ const Comments: React.FC<CommentsProps> = ({
             >
               <h2>
                 {headingLabel}
+                {/* Always first, signed out and with 0 comments too: which comments this section shows and reads. */}
+                {isOpen && (
+                  <HeadingTool
+                    icon={kindIcons[kind].icon}
+                    label={isReading ? KIND_FROZEN_LABEL : kindIcons[kind].label}
+                    onClick={handleCycleKind}
+                    disabled={isReading}
+                  />
+                )}
                 {/* This section's read mode only; shown even with 0 comments. Signed in only. */}
                 {isOpen && authenticated && (
                   <HeadingTool
@@ -190,12 +221,12 @@ const Comments: React.FC<CommentsProps> = ({
                     loading={isBodyFetchingAuto}
                   />
                 )}
-                {isOpen && allComments.length > 0 && (
+                {isOpen && loadedCount > 0 && (
                   <button
                     type="button"
                     className={styles['clearCommentsBadge']}
                     title="Clear all comments for this content"
-                    aria-label={`Clear all ${allComments.length} comments for this content`}
+                    aria-label={`Clear all ${loadedCount} comments for this content`}
                     onClick={(e) => {
                       e.stopPropagation();
                       handleClearComments();

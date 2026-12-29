@@ -24,8 +24,9 @@ import {
   isPrivateCommentsRead,
 } from '../../library/commentsReadMode';
 import { commentBodyPathFor, type CommentsBodyPath } from '../../library/comments-api-body';
+import { commentsKindOf, missingKind, showsCoauthor, showsOpen, type CommentsKind } from '../../library/commentsKind';
 import { OPEN_BODIES_BATCH, OPEN_COMMENTS_TAKE } from '../../library/openComments';
-import { clearContentComments, countCommentsBodyFetch, receiveOpenComments, type CommentsFor } from '../slices/commentsSlice';
+import { clearContentComments, countCommentsBodyFetch, receiveOpenComments, setCommentsKind, type CommentsFor } from '../slices/commentsSlice';
 import {
   fetchCommentsBody,
   fetchCommentsTree,
@@ -180,6 +181,7 @@ export const clearComments = (_for: CommentsFor, commentsId: number): AppThunk<v
 /** A tree's skeletons, then the bodies of those not loaded yet (loaded ones keep theirs). Answers why a part is missing. */
 const fetchTreeThenBodies = (arg: FetchCommentsTreeArg): AppThunk<Promise<string | undefined>> => async (dispatch, getState) => {
   const { _for, commentsId } = arg;
+  const kind = arg.payload.kind as CommentsKind | undefined;
   const screen = currentScreen();
   const result = await dispatch(fetchCommentsTree(arg));
   if (!fetchCommentsTree.fulfilled.match(result)) return `Comments could not be loaded: ${result.payload ?? 'unknown error'}`;
@@ -187,7 +189,8 @@ const fetchTreeThenBodies = (arg: FetchCommentsTreeArg): AppThunk<Promise<string
   const fetchedIds = new Set(comments.map((c) => String(c.id)));
   const skeletons = sectionComments(getState(), _for, commentsId)
     .filter((c) => fetchedIds.has(String(c.id)) && !hasBody(c));
-  dispatch(fetchBodies(_for, commentsId, skeletons, 'auto', screen, openSkeletons(getState(), _for, commentsId)));
+  dispatch(fetchBodies(_for, commentsId, skeletons, 'auto', screen,
+    kind && showsOpen(kind) ? openSkeletons(getState(), _for, commentsId) : []));
   if (error) return `Coauthor comments could not be loaded: ${error}`;
   return open?.error && `Some comments could not be loaded: ${open.error}`;
 };
@@ -199,10 +202,11 @@ const ROOT_TREE_BY_FOR: Record<CommentsFor, (args: CommentsTreeRootArgs) => Comm
   quiz: getSiftersDashboardsTreePayload,
 };
 
-/** The section's root comments, coauthor and open: the first ones, or the next ones once some are loaded. */
-export const fetchRootComments = (_for: CommentsFor, commentsId: number): AppThunk<Promise<string | undefined>> =>
+/** The section's root comments, of the kind it shows unless told: the first ones, or the next ones once some are loaded. */
+export const fetchRootComments = (_for: CommentsFor, commentsId: number, wanted?: CommentsKind): AppThunk<Promise<string | undefined>> =>
   async (dispatch, getState) => {
     const state = getState();
+    const kind = wanted ?? commentsKindOf(state.comments[_for]?.[commentsId]);
     const readMode = effectiveCommentsReadMode(state, _for, commentsId);
     const readKey = commentsReadKey(state.session, readMode, 'root');
     const { path, payload } = ROOT_TREE_BY_FOR[_for]({
@@ -219,8 +223,26 @@ export const fetchRootComments = (_for: CommentsFor, commentsId: number): AppThu
       readMode,
     });
     const open = { pageId: commentsId, skip: state.comments[_for]?.[commentsId]?.open?.skip ?? 0, take: OPEN_COMMENTS_TAKE };
-    return dispatch(fetchTreeThenBodies({ _for, commentsId, path, payload: { ...payload, open }, readKey }));
+    return dispatch(fetchTreeThenBodies({
+      _for,
+      commentsId,
+      path,
+      payload: { ...payload, kind, ...(showsOpen(kind) ? { open } : {}) },
+      // Open comments alone say nothing about the coauthor ones: these stay unread.
+      ...(showsCoauthor(kind) ? { readKey } : {}),
+    }));
   };
+
+/** Heading's first icon: shows `kind`, and reads what it shows the first time. */
+export const switchCommentsKind = (
+  _for: CommentsFor,
+  commentsId: number,
+  kind: CommentsKind,
+): AppThunk<Promise<string | undefined>> => async (dispatch, getState) => {
+  const missing = missingKind(getState().comments[_for]?.[commentsId], kind);
+  dispatch(setCommentsKind({ _for, commentsId, kind }));
+  return missing && dispatch(fetchRootComments(_for, commentsId, missing));
+};
 
 /** Reply tree under a comment, by that comment's content type. */
 const REPLY_TREE_BY_TYPE: Record<
@@ -288,8 +310,11 @@ export const refreshSelectedBodies = (_for: CommentsFor, commentsId: number): Ap
     _for, commentsId, sectionComments(getState(), _for, commentsId).filter((c) => c.hasMoreReplies), 'selected',
     undefined, openCommentsOf(getState(), _for, commentsId).filter((c) => c.hasMoreReplies)));
 
-/** Heading rescan: the bodies of this section's skeletons. Returns how many it queued. */
+/** Heading rescan: the bodies of the skeletons shown. Returns how many it queued. */
 export const rescanSkeletons = (_for: CommentsFor, commentsId: number): AppThunk<number> =>
-  (dispatch, getState) => dispatch(fetchBodies(
-    _for, commentsId, sectionComments(getState(), _for, commentsId).filter((c) => !hasBody(c)), 'rescan',
-    undefined, openSkeletons(getState(), _for, commentsId)));
+  (dispatch, getState) => {
+    const kind = commentsKindOf(getState().comments[_for]?.[commentsId]);
+    return dispatch(fetchBodies(
+      _for, commentsId, showsCoauthor(kind) ? sectionComments(getState(), _for, commentsId).filter((c) => !hasBody(c)) : [], 'rescan',
+      undefined, showsOpen(kind) ? openSkeletons(getState(), _for, commentsId) : []));
+  };
