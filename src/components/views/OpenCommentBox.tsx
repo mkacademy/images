@@ -1,6 +1,8 @@
 import React from 'react';
+import CharacterCounter from './CharacterCounter';
 import CommentAlert from './CommentAlert';
 import { isDeletedCommentBody } from '../../library/commentsVisibility';
+import { OPEN_COMMENT_MAX_LENGTH } from '../../library/openComments';
 import * as styles from '../../styles/comments.module.css';
 
 const deleteIcon = new URL('../../Images/delete.png', import.meta.url).href;
@@ -13,15 +15,19 @@ interface OpenReplyBoxProps {
 }
 
 /** Reply box of an open comment: text only, with no eligibility check. */
-export const OpenReplyBox: React.FC<OpenReplyBoxProps> = ({ textareaRef, onCancel, onSubmit }) => (
-  <>
-    <textarea ref={textareaRef} rows={3} placeholder="Write a reply..." className={styles['replyTextarea']} autoFocus />
-    <div className={styles['replyActions']}>
-      <button type="button" onClick={onCancel} className={styles['replyCancelButton']}>Cancel</button>
-      <button type="button" onClick={onSubmit} className={styles['mainButton']}>Reply</button>
-    </div>
-  </>
-);
+export const OpenReplyBox: React.FC<OpenReplyBoxProps> = ({ textareaRef, onCancel, onSubmit }) => {
+  const [isOver, setIsOver] = React.useState(false);
+  return (
+    <>
+      <textarea ref={textareaRef} rows={3} placeholder="Write a reply..." className={styles['replyTextarea']} autoFocus />
+      <CharacterCounter textareaRef={textareaRef} max={OPEN_COMMENT_MAX_LENGTH} onOverChange={setIsOver} />
+      <div className={styles['replyActions']}>
+        <button type="button" onClick={onCancel} className={styles['replyCancelButton']}>Cancel</button>
+        <button type="button" onClick={onSubmit} disabled={isOver} className={styles['mainButton']}>Reply</button>
+      </div>
+    </>
+  );
+};
 
 interface OpenEditBoxProps {
   body: string;
@@ -40,6 +46,7 @@ interface OpenEditBoxProps {
 export const OpenEditBox: React.FC<OpenEditBoxProps> = ({
   body, isOwn, canDelete, isSaving, textareaRef, onCancel, onSave, onDelete,
 }) => {
+  const [isOver, setIsOver] = React.useState(false);
   if (!isOwn && !canDelete) return <CommentAlert>You can only edit comments you posted.</CommentAlert>;
   if (isDeletedCommentBody(body)) return <CommentAlert>This comment was deleted.</CommentAlert>;
   if (isSaving) {
@@ -54,18 +61,21 @@ export const OpenEditBox: React.FC<OpenEditBoxProps> = ({
   return (
     <div className={styles['replyBox']}>
       {isOwn && (
-        <textarea
-          ref={textareaRef}
-          rows={3}
-          placeholder="Edit your comment..."
-          className={styles['replyTextarea']}
-          defaultValue={body}
-          autoFocus
-        />
+        <>
+          <textarea
+            ref={textareaRef}
+            rows={3}
+            placeholder="Edit your comment..."
+            className={styles['replyTextarea']}
+            defaultValue={body}
+            autoFocus
+          />
+          <CharacterCounter textareaRef={textareaRef} max={OPEN_COMMENT_MAX_LENGTH} onOverChange={setIsOver} />
+        </>
       )}
       <div className={styles['replyActions']}>
         <button type="button" onClick={onCancel} className={styles['replyCancelButton']}>Cancel</button>
-        {isOwn && <button type="button" onClick={onSave} className={styles['mainButton']}>Update</button>}
+        {isOwn && <button type="button" onClick={onSave} disabled={isOver} className={styles['mainButton']}>Update</button>}
         <button
           type="button"
           onClick={onDelete}

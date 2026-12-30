@@ -293,7 +293,7 @@
   margin: 0;
 }
 
-/* Comment body: wrap long tokens; truncation length is applied in CommentRow.tsx */
+/* Comment body: wrap long tokens; CommentText.tsx cuts it at four lines */
 .commentBody {
   overflow-wrap: break-word;
   word-wrap: break-word;
@@ -553,4 +553,45 @@
   width: 100%;
   resize: vertical;
   font-size: 14px;
+}
+
+/* Comment text while closed: four lines, then "..more" on its own line (CommentText.tsx) */
+.commentTextClosed {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+}
+
+.commentTextToggle {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #6cb6ff;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.commentTextToggle:hover {
+  text-decoration: underline;
+}
+
+/* "120 / 3,000 · 2,880 left" under a comment box */
+.characterCounter {
+  margin: 0 0 0.75rem;
+  font-size: 13px;
+  text-align: right;
+}
+
+.characterCounterOver {
+  color: #e53935;
+  font-weight: 700;
+}
+
+.mainButton:disabled,
+.submitComment .mainButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }

@@ -13,7 +13,7 @@ export const OPEN_COMMENTS_TAKE = 1000;
 /** Bodies one request asks for. */
 export const OPEN_BODIES_BATCH = 100;
 /** Longest text warehouse takes. */
-export const OPEN_COMMENT_MAX_LENGTH = 10_000;
+export const OPEN_COMMENT_MAX_LENGTH = 3_000;
 
 const ID_PREFIX = 'open:';
 
@@ -143,8 +143,8 @@ export const openCommentTextError = (text: string): string | null => {
   if (/^data:/i.test(trimmed) || tryInferZipPayloadCommentType(trimmed)) {
     return 'Comments that non coauthors can reply to are plain text only: remove the copied content first.';
   }
-  if (trimmed.length > OPEN_COMMENT_MAX_LENGTH) {
-    return `This comment is too long: ${trimmed.length} characters, the most is ${OPEN_COMMENT_MAX_LENGTH}.`;
+  if (text.length > OPEN_COMMENT_MAX_LENGTH) {
+    return `This comment is too long: ${text.length} characters, the most is ${OPEN_COMMENT_MAX_LENGTH}.`;
   }
   return null;
 };

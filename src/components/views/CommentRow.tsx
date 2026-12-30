@@ -13,10 +13,10 @@ import { canDeleteAnyOpenComment, isOpenComment, openReplyBlockedMessage, ownsOp
 import type { RootState } from '../../store/types';
 import type { OpenCommentBoxState } from '../../Hooks/useOpenCommentWrites';
 import * as styles from '../../styles/comments.module.css';
-import LinkifiedText from '../LinkifiedText';
 import CommentAlert from './CommentAlert';
 import LoginAlert from './LoginAlert';
 import { OpenEditBox, OpenReplyBox } from './OpenCommentBox';
+import CommentText from './CommentText';
 import OpenContentDialog from './OpenContentDialog';
 
 const getAvatarForComment = (type: CommentAuthorType): string => avatars[type];
@@ -28,8 +28,6 @@ const KIND_CLASS = {
   quiz: styles['kind_quiz'],
   widgets: styles['kind_widgets'],
 } as const;
-
-const COMMENT_BODY_DISPLAY_MAX_LEN = 200;
 
 /** Props for a single comment row. Primitives + stable callbacks so React.memo can skip re-renders when only another comment changes. */
 export interface CommentRowProps {
@@ -233,23 +231,13 @@ const CommentRow = React.memo(function CommentRow({
               {comment.date}
             </span>
           </h4>
-          <p
-            className={styles['commentBody']}
-            title={
-              !bodyIsPayload && comment.body.length > COMMENT_BODY_DISPLAY_MAX_LEN
-                ? comment.body
-                : undefined
-            }
-          >
+          <p className={styles['commentBody']}>
             {isDeletedCommentBody(comment.body) ? (
               <em>(comment deleted)</em>
             ) : bodyIsPayload ? (
               payloadText
             ) : (
-              <LinkifiedText
-                text={comment.body}
-                maxLength={COMMENT_BODY_DISPLAY_MAX_LEN}
-              />
+              <CommentText text={comment.body} />
             )}
           </p>
           {payload?.source === 'imageurl' && (
