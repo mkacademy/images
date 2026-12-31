@@ -2,9 +2,11 @@ import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import type { RootState } from '../types';
 import { CommentItem, mutateRoleToCommentAuthor, parseCommentId, type OpenCommentSide } from '../../types/comments';
 import {
+  deleteBarrenOpen,
   fetchCommentsBody,
   fetchCommentsTree,
   fetchOpenBodies,
+  removeDeletedOpenComment,
   saveOpenComment,
   saveOpenEdit,
   type CommentsBodyFetchSource,
@@ -337,6 +339,14 @@ const commentsSlice = createSlice({
     });
     builder.addCase(saveOpenEdit.fulfilled, (state, action) => {
       if (state.failedEdit?.id === action.meta.arg.id) state.failedEdit = null;
+      if (action.payload.removed) removeOpenComment(state, action.meta.arg);
+    });
+    builder.addCase(removeDeletedOpenComment.fulfilled, (state, action) => {
+      removeOpenComment(state, action.meta.arg);
+    });
+    builder.addCase(deleteBarrenOpen.fulfilled, (state, action) => {
+      const { _for, commentsId } = action.meta.arg;
+      action.payload.removed.forEach((id) => removeOpenComment(state, { _for, commentsId, id: openCommentId(id) }));
     });
     builder.addCase(saveOpenEdit.rejected, (state, action) => {
       const { _for, commentsId, id, body } = action.meta.arg;

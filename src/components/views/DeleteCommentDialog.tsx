@@ -15,7 +15,7 @@ const DeleteCommentDialog: React.FC<DeleteCommentDialogProps> = ({ show, onHide,
       <Modal.Title id="delete-comment-title">Delete this comment?</Modal.Title>
     </Modal.Header>
     <Modal.Body>
-      Its text is removed for everyone, its replies stay, and you can&apos;t take it back.
+      It disappears for everyone, or shows as deleted if it has replies, and you can&apos;t take it back.
     </Modal.Body>
     <Modal.Footer>
       <Button variant="secondary" onClick={onHide}>Cancel</Button>

@@ -210,6 +210,22 @@
   display: block;
 }
 
+.removeDeletedButton {
+  margin-left: 0.4rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  width: 1.25rem;
+  height: 1.25rem;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.removeDeletedButton:disabled {
+  opacity: 0.4;
+  cursor: wait;
+}
+
 .saveButton {
   margin-left: auto;
 }

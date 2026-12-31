@@ -4,7 +4,8 @@ import { timeout } from '../../utils';
 import { commentsPath, type CommentsTreePath, type CommentsTreePayload } from '../../library/comments-api-trees';
 import { commentsbodyPath, type CommentsBodyPath, type CommentbodyArgs } from '../../library/comments-api-body';
 import type { CommentItem, OpenCommentSide } from '../../types/comments';
-import { OPEN_COMMENTS_TAKE, toOpenAnswer, toOpenItems, type OpenCommentsAnswer } from '../../library/openComments';
+import { DELETED_COMMENT_BODY } from '../../library/commentsVisibility';
+import { OPEN_COMMENTS_TAKE, toOpenAnswer, toOpenItems, type BarrenOpenAnswer, type OpenCommentsAnswer } from '../../library/openComments';
 import type { CommentsFor } from '../slices/commentsSlice';
 import type { RootState } from '../types';
 
@@ -147,6 +148,8 @@ const EDIT_TIMEOUT_MS = 300_000;
 export interface SavedOpenComment {
   id: number;
   side: OpenCommentSide;
+  /** A delete took the comment off its thread: it had no replies. */
+  removed?: boolean;
 }
 
 /** A save or update, as the session user in the role picked at login. Gateway answers a refusal with 200 and the reason. */
@@ -203,6 +206,53 @@ export const saveOpenEdit = createAsyncThunk<SavedOpenComment, SaveOpenEditArg, 
   async ({ commentId, side, body }, { rejectWithValue, getState }) => {
     try {
       return await postOpenWrite('update', { id: commentId, side, text: body }, getState() as RootState, EDIT_TIMEOUT_MS);
+    } catch (error) {
+      return rejectWithValue(messageOf(error));
+    }
+  },
+);
+
+export interface RemoveDeletedArg {
+  _for: CommentsFor;
+  commentsId: number;
+  /** Item id. */
+  id: string;
+  commentId: number;
+  side: OpenCommentSide;
+}
+
+/** Deletes an already deleted comment again: the server takes it off its thread if no reply is left, else refuses. */
+export const removeDeletedOpenComment = createAsyncThunk<void, RemoveDeletedArg, { rejectValue: string }>(
+  'openComments/remove',
+  async ({ commentId, side }, { rejectWithValue, getState }) => {
+    try {
+      const edit = { id: commentId, side, text: DELETED_COMMENT_BODY };
+      const { removed } = await postOpenWrite('update', edit, getState() as RootState, EDIT_TIMEOUT_MS);
+      if (!removed) throw new Error('it still has replies');
+    } catch (error) {
+      return rejectWithValue(messageOf(error));
+    }
+  },
+);
+
+export interface DeleteBarrenOpenArg {
+  _for: CommentsFor;
+  commentsId: number;
+  /** Comment ids, of either side. */
+  ids: number[];
+}
+
+/** Deletes the session user's own comments among these that have no replies; the others stay as they are. */
+export const deleteBarrenOpen = createAsyncThunk<BarrenOpenAnswer, DeleteBarrenOpenArg, { rejectValue: string }>(
+  'openComments/deleteBarren',
+  async ({ ids }, { rejectWithValue, getState }) => {
+    try {
+      const { curToken, fetchRole } = (getState() as RootState).session;
+      const body = { ids, curToken: curToken ?? null, mutateRole: fetchRole ?? null };
+      const answer = (await postJson(commentsPath('/open/barren'), body, OPEN_COMMENTS_GROUP, undefined, EDIT_TIMEOUT_MS)) as
+        Partial<BarrenOpenAnswer> & { error?: string };
+      if (answer.error || !answer.removed) throw new Error(answer.error || 'the server did not say what it deleted');
+      return { removed: answer.removed, hasReplies: answer.hasReplies ?? [], notFound: answer.notFound ?? [] };
     } catch (error) {
       return rejectWithValue(messageOf(error));
     }

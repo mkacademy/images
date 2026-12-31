@@ -16,6 +16,7 @@ import * as styles from '../../styles/comments.module.css';
 import CommentAlert from './CommentAlert';
 import LoginAlert from './LoginAlert';
 import { OpenEditBox, OpenReplyBox } from './OpenCommentBox';
+import RemoveDeletedButton from './RemoveDeletedButton';
 import CommentText from './CommentText';
 import OpenContentDialog from './OpenContentDialog';
 
@@ -56,6 +57,8 @@ export interface CommentRowProps {
   onReplySubmit: () => void;
   onEditSave: () => void;
   onEditDelete: () => void;
+  /** Line under the heading. */
+  onNotice: (notice: string) => void;
 }
 
 /** Subscribes to the store for this comment only, so toggling hasMoreReplies (or any comment field) only re-renders this row. */
@@ -80,6 +83,7 @@ const CommentRow = React.memo(function CommentRow({
   onReplySubmit,
   onEditSave,
   onEditDelete,
+  onNotice,
 }: CommentRowProps) {
   const selector = React.useMemo(
     () => selectCommentById(_for, commentsId, commentId),
@@ -210,6 +214,9 @@ const CommentRow = React.memo(function CommentRow({
             >
               {comment.authorName}
             </span>
+            {isOwnOpen && isDeletedCommentBody(comment.body) && (
+              <RemoveDeletedButton _for={_for} commentsId={commentsId} comment={comment} onNotice={onNotice} />
+            )}
             <span
               className={styles['date']}
               {...(isOpen && {

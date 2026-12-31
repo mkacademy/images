@@ -155,3 +155,26 @@ export const openReplyBlockedMessage = (body: string | undefined): string | unde
   if (!body) return 'The text of this comment has not loaded yet. Rescan the section, then reply.';
   return undefined;
 };
+
+/** Of these comments, the selected ones a bulk delete can take: saved, and written by the session user in the active role. */
+export const selectedOwnOpen = (comments: CommentItem[], session: SessionIdentity): CommentItem[] =>
+  comments.filter((c) => c.hasMoreReplies && isOpenComment(c) && Number(c.commentId) > 0 && ownsOpenComment(c, session));
+
+/** What gateway answers to a bulk delete: comment ids. */
+export interface BarrenOpenAnswer {
+  removed: number[];
+  hasReplies: number[];
+  notFound: number[];
+}
+
+export const barrenOpenMessage = ({ removed, hasReplies, notFound }: BarrenOpenAnswer): string => [
+  `Deleted ${removed.length} of your open comments.`,
+  hasReplies.length > 0 ? `${hasReplies.length} kept: they have replies, delete those one by one.` : '',
+  notFound.length > 0 ? `${notFound.length} not found.` : '',
+].filter(Boolean).join(' ');
+
+export const NO_OWN_OPEN_SELECTED = 'Delete: none of the selected open comments is yours in your active role.';
+
+/** Asks before a bulk delete of `count` comments. */
+export const deleteSelectedOpenText = (count: number): string =>
+  `Delete your selected open comments (${count})? The ones without replies disappear for everyone, and you can't take it back. The ones with replies are kept.`;

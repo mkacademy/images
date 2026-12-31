@@ -4,7 +4,14 @@ import type { AppDispatch, RootState } from '../store/types';
 import { selectOpenCommentsFor, type CommentsFor } from '../store/slices/commentsSlice';
 import { editOpenComment, writeOpenComment } from '../store/thunks/comments';
 import { DELETED_COMMENT_BODY, isDeletedCommentBody } from '../library/commentsVisibility';
-import { openCommentTextError, openReplyBlockedMessage } from '../library/openComments';
+import { deleteBarrenOpen } from '../store/thunks/commentsRequests';
+import {
+  barrenOpenMessage,
+  NO_OWN_OPEN_SELECTED,
+  openCommentTextError,
+  openReplyBlockedMessage,
+  selectedOwnOpen,
+} from '../library/openComments';
 
 /** The box open under an open comment: one at a time in a section. */
 export interface OpenCommentBoxState {
@@ -22,6 +29,9 @@ interface UseOpenCommentWritesParams {
 export const useOpenCommentWrites = ({ _for, commentsId, showNotice }: UseOpenCommentWritesParams) => {
   const dispatch = useDispatch<AppDispatch>();
   const authenticated = useSelector((state: RootState) => state.session.authenticated);
+  const userid = useSelector((state: RootState) => state.session.userid);
+  const fetchRole = useSelector((state: RootState) => state.session.fetchRole);
+  const sessionIdentity = { authenticated, userid, mutateRole: fetchRole };
   const openComments = useSelector(React.useMemo(() => selectOpenCommentsFor(_for, commentsId), [_for, commentsId]));
   const [box, setBox] = React.useState<OpenCommentBoxState | null>(null);
   const [isConfirmingDelete, setIsConfirmingDelete] = React.useState(false);
@@ -96,6 +106,23 @@ export const useOpenCommentWrites = ({ _for, commentsId, showNotice }: UseOpenCo
     closeBox();
   }, [dispatch, _for, commentsId, box, closeBox]);
 
+  /** Heading's recycle button: the selected comments the dialog asks about, or null while it is closed. */
+  const [deletingIds, setDeletingIds] = React.useState<number[] | null>(null);
+  const askDeleteSelected = () => {
+    const ids = selectedOwnOpen(openComments, sessionIdentity).map((c) => Number(c.commentId));
+    if (ids.length === 0) showNotice(NO_OWN_OPEN_SELECTED);
+    else setDeletingIds(ids);
+  };
+  const cancelDeleteSelected = () => setDeletingIds(null);
+  const confirmDeleteSelected = () => {
+    setDeletingIds(null);
+    if (!deletingIds) return;
+    dispatch(deleteBarrenOpen({ _for, commentsId, ids: deletingIds }))
+      .unwrap()
+      .then((answer) => showNotice(barrenOpenMessage(answer)))
+      .catch((reason) => showNotice(`Your open comments could not be deleted: ${reason}`));
+  };
+
   // A reply box that only says why it can't open (signed out, deleted comment) holds nothing typed.
   const holdsText = !!box && authenticated && (box.mode === 'edit' || !openReplyBlockedMessage(target?.body));
 
@@ -113,6 +140,10 @@ export const useOpenCommentWrites = ({ _for, commentsId, showNotice }: UseOpenCo
     cancelDelete,
     confirmDelete,
     isConfirmingDelete,
+    askDeleteSelected,
+    cancelDeleteSelected,
+    confirmDeleteSelected,
+    deletingCount: deletingIds?.length ?? null,
     isWriting,
     setIsWriting,
     submitComment,

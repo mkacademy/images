@@ -6,7 +6,7 @@ import { OPEN_COMMENT_MAX_LENGTH } from '../../library/openComments';
 import * as styles from '../../styles/comments.module.css';
 
 const deleteIcon = new URL('../../Images/delete.png', import.meta.url).href;
-const DELETE_TITLE = 'Delete comment (shows as comment deleted)';
+const DELETE_TITLE = 'Delete comment (shows as comment deleted if it has replies)';
 
 interface OpenReplyBoxProps {
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;

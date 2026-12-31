@@ -13,10 +13,12 @@ import { useCommentsNotice } from '../../Hooks/useCommentsNotice';
 import { useOpenCommentWrites } from '../../Hooks/useOpenCommentWrites';
 import CommentsRoutesDialog from './CommentsRoutesDialog';
 import DeleteCommentDialog from './DeleteCommentDialog';
+import DeleteSelectedDialog from './DeleteSelectedDialog';
 import FailedCommentDialog from './FailedCommentDialog';
 import FailedEditDialog from './FailedEditDialog';
 import OpenCommentForm from './OpenCommentForm';
 
+const recycleIcon = new URL('../../Images/delete.png', import.meta.url).href;
 const selectAllIcon = new URL('../../Images/selectall.png', import.meta.url).href;
 const unselectAllIcon = new URL('../../Images/unselectall_blue.png', import.meta.url).href;
 const collapseRepliesIcon = new URL('../../Images/commentsCollapseReplies.svg', import.meta.url).href;
@@ -137,6 +139,10 @@ const Comments: React.FC<CommentsProps> = ({
     cancelDelete,
     confirmDelete,
     isConfirmingDelete,
+    askDeleteSelected,
+    cancelDeleteSelected,
+    confirmDeleteSelected,
+    deletingCount,
     isWriting,
     setIsWriting,
     submitComment,
@@ -292,6 +298,9 @@ const Comments: React.FC<CommentsProps> = ({
                     <HeadingTool icon={uncollapseRepliesIcon} label="Uncollapse the replies of the selected comments (loaded ones, no fetch)" onClick={() => { if (handleUncollapseReplies() === 0) showNoRepliesNotice(); }} />
                   </>
                 )}
+                {isOpen && authenticated && openComments.some((comment) => comment.hasMoreReplies) && (
+                  <HeadingTool icon={recycleIcon} label="Delete your selected open comments that have no replies" onClick={askDeleteSelected} />
+                )}
               </h2>
             </div>
             {(notice ?? loadError) && <p ref={noticeRef} role="status" className={styles['headingNotice']}>{notice?.text ?? loadError}</p>}
@@ -327,6 +336,7 @@ const Comments: React.FC<CommentsProps> = ({
                         onReplySubmit={onReplySubmit}
                         onEditSave={submitEdit}
                         onEditDelete={askDelete}
+                        onNotice={showNotice}
                       />
                     );
                   })}
@@ -373,6 +383,7 @@ const Comments: React.FC<CommentsProps> = ({
         </Col>
       </Row>
       <DeleteCommentDialog show={isConfirmingDelete} onHide={cancelDelete} onConfirm={confirmDelete} />
+      <DeleteSelectedDialog count={deletingCount} onHide={cancelDeleteSelected} onConfirm={confirmDeleteSelected} />
       <FailedCommentDialog _for={_for} commentsId={commentsId} />
       <FailedEditDialog _for={_for} commentsId={commentsId} />
       <CommentsRoutesDialog state={routesDialog} onHide={closeRoutesDialog} onConfirm={applyRoutes} />
